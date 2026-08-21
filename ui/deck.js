@@ -242,7 +242,9 @@ async function reveal(shot) {
 	await place();
 	try {
 		await deck.show();
-		await deck.setFocus();
+		// Only one shot mode takes the focus, since it is dismissed with Escape; the deck is otherwise no more focusable
+		// than a physical one, so that pressing a key leaves the focus with whatever the user is working in.
+		if (oneShot) await deck.setFocus();
 	} catch {}
 }
 
@@ -400,6 +402,9 @@ function closeMenu() {
 }
 
 function openMenu() {
+	// The menu is used with the keyboard as well as the mouse, and closes when the window loses the focus, so this is
+	// the one part of the deck that takes it.
+	invoke("take_focus");
 	menu.hidden = false;
 	hideEmptyTick.classList.toggle("on", config.hide_empty);
 	// The window must be large enough to hold the menu, or the part of it that sticks out is clipped away.

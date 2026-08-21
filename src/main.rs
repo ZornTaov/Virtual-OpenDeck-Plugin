@@ -64,7 +64,13 @@ async fn remember(
 }
 
 #[tauri::command]
-async fn press(controller: String, position: u8, pressed: bool) {
+async fn press(app: tauri::AppHandle, controller: String, position: u8, pressed: bool) {
+	// The deck window does not take the focus when its keys are pressed, but it does hold it after its menu has been
+	// used, and an action that simulates input would then send it to the deck. The focus goes back first in that case;
+	// only the press itself waits, so how long the key is held is still reported as it happened.
+	if pressed && window::holds_focus(&app) {
+		window::yield_focus(&app).await;
+	}
 	bridge::press(&controller, position, pressed).await;
 }
 
@@ -76,6 +82,14 @@ async fn press_after_hide(app: tauri::AppHandle, controller: String, position: u
 	window::hide_and_settle(&app).await;
 	bridge::press(&controller, position, true).await;
 	bridge::press(&controller, position, false).await;
+}
+
+/// Take the focus for the handle's menu, which is used with the keyboard as well as the mouse.
+#[tauri::command]
+fn take_focus(app: tauri::AppHandle) {
+	if let Err(error) = window::take_focus(&app) {
+		log::warn!("Failed to focus the deck window: {error}");
+	}
 }
 
 #[tauri::command]
@@ -152,6 +166,7 @@ fn main() {
 			remember,
 			press,
 			press_after_hide,
+			take_focus,
 			rotate,
 			set_hit_region,
 			log,

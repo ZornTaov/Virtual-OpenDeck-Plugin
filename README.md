@@ -29,6 +29,11 @@ Clicks only land on the keys, the handle and the menu; anywhere else they pass t
 window. On Windows the window's input region is shaped to the keys, and on other platforms the window ignores the
 cursor while it is over its transparent parts.
 
+Pressing a key does not move the focus either. The window cannot be focused, much as a physical deck cannot be, so an
+action that simulates input sends it to the window that is actually in front. The handle's menu is the exception, since
+it is used with the keyboard as well as the mouse: opening it takes the focus, and the next key press hands it back
+before OpenDeck is told about the press.
+
 Closing the window minimizes it rather than quitting, so it can be brought back from the taskbar. **Exit** in the menu
 closes the applet: its windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running so
 that it can be opened again.
@@ -46,9 +51,9 @@ The settings window is opened from the handle menu and holds:
 - the zoom and whether empty keys are hidden;
 - two global shortcuts: one that shows or hides the deck, and one that shows it until a key or Escape is pressed.
 
-A key or encoder pressed in that one shot mode is only reported to OpenDeck once the deck has gone away and the focus is
-back where it was, so that actions which simulate input type into the window that was in front rather than into the deck.
-Turning an encoder is not a press: it is reported as it happens and leaves the deck where it is.
+One shot mode is the one mode that takes the focus, because Escape dismisses it. A key or encoder pressed in it is
+reported to OpenDeck only once the deck has gone away and the focus is back where it was. Turning an encoder is not a
+press: it is reported as it happens and leaves the deck where it is.
 
 Settings are stored as this plugin's global settings in OpenDeck, so they follow the plugin rather than the machine.
 
@@ -84,3 +89,6 @@ recognise.
   cursor position from the window system. Wayland does not report one, so there the window stays solid and clicks do
   not pass through it.
 - Global shortcuts are unavailable on Wayland, and transparency on Linux needs a running compositor.
+- Handing the focus back to the window that had it is Windows only. Elsewhere a press waits up to half a second for the
+  focus to move on its own, which only matters after the handle's menu has been used, since nothing else about the deck
+  takes the focus in the first place.

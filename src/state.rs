@@ -18,4 +18,6 @@ pub struct State {
 	pub registered: Mutex<bool>,
 	/// Whether the deck window should hide itself again as soon as a key or Escape is pressed.
 	pub one_shot: Mutex<bool>,
+	/// The window that held the focus before the deck window took it, so that it can be given back.
+	pub previous_focus: Mutex<Option<isize>>,
 }

@@ -13,6 +13,11 @@ pub const SETTINGS: &str = "settings";
 
 /// Build the deck window. It is undecorated and transparent so that only the keys themselves are visible, and it is
 /// created hidden because it sizes and positions itself once it knows how large its grid is.
+///
+/// It is also created unfocusable, which is what a physical deck amounts to on screen: pressing one of its keys must
+/// leave the focus where it is, or an action that simulates input would send it to the deck instead of to whatever the
+/// user is working in. The window takes the focus only for the things that need a keyboard, and gives it back when the
+/// next key is pressed.
 pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 	if app.get_webview_window(DECK).is_some() {
 		return Ok(());
@@ -24,12 +29,14 @@ pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 		.decorations(false)
 		.transparent(true)
 		.always_on_top(true)
+		.focusable(false)
 		.visible(false)
 		.shadow(false)
 		.resizable(false)
 		.disable_drag_drop_handler()
 		.build()?;
 
+	watch_focus(app);
 	Ok(())
 }
 
@@ -50,9 +57,13 @@ pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
 		let Some(window) = app.get_webview_window(DECK) else {
 			return Ok(());
 		};
+		// One shot mode is dismissed with Escape, so it is the one mode that needs the keyboard.
+		window.set_focusable(one_shot)?;
 		window.unminimize()?;
 		window.show()?;
-		window.set_focus()?;
+		if one_shot {
+			window.set_focus()?;
+		}
 		// The window places itself, since only the page knows where its keys are.
 		let _ = window.emit("shown", one_shot);
 		Ok(())
@@ -65,7 +76,10 @@ pub fn hide_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 	*app.state::<State>().one_shot.lock().unwrap() = false;
 
 	on_main_thread(app, |app| match app.get_webview_window(DECK) {
-		Some(window) => window.minimize(),
+		Some(window) => {
+			window.set_focusable(false)?;
+			window.minimize()
+		}
 		None => Ok(()),
 	})
 }
@@ -73,18 +87,54 @@ pub fn hide_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 /// Put the deck window away and wait for the focus to land back on whatever held it before the deck appeared.
 ///
 /// This is what a one shot press waits for: an action that simulates typing sends its input to the focused window, so
-/// the deck has to be out of the way before OpenDeck hears about the press at all. Minimizing happens on the event loop
-/// and the system hands the focus on afterwards, so the window is watched until it no longer holds the focus rather
-/// than the minimize being assumed to have taken effect by the time it returns.
+/// the deck has to be out of the way before OpenDeck hears about the press at all.
 pub async fn hide_and_settle(app: &AppHandle) {
+	if let Err(error) = hide_deck(app) {
+		log::warn!("Failed to put the deck window away: {error}");
+	}
+	settle(app).await;
+}
+
+/// Whether the deck window currently holds the focus. It only does so after its menu has been opened, or in one shot
+/// mode; simply pressing its keys never gives it the focus.
+pub fn holds_focus(app: &AppHandle) -> bool {
+	app.get_webview_window(DECK)
+		.and_then(|window| window.is_focused().ok())
+		.unwrap_or(false)
+}
+
+/// Let the deck window take the focus, for the menu and its keyboard shortcuts. What held the focus is remembered so
+/// that the next key press can hand it straight back.
+pub fn take_focus(app: &AppHandle) -> Result<(), tauri::Error> {
+	remember_focus(app);
+	on_main_thread(app, |app| {
+		let Some(window) = app.get_webview_window(DECK) else {
+			return Ok(());
+		};
+		window.set_focusable(true)?;
+		window.set_focus()
+	})
+}
+
+/// Give the focus back to whatever held it before the deck window took it, and wait for it to land there.
+pub async fn yield_focus(app: &AppHandle) {
+	let _ = on_main_thread(app, |app| match app.get_webview_window(DECK) {
+		// Being unfocusable stops the window taking the focus again; it does not give up the focus it already holds.
+		Some(window) => window.set_focusable(false),
+		None => Ok(()),
+	});
+	restore_focus(app);
+	settle(app).await;
+}
+
+/// Wait until the deck window no longer holds the focus. Both minimizing and handing the focus back happen on the event
+/// loop, and the system moves the focus afterwards, so the window is watched rather than the call being assumed to have
+/// taken effect by the time it returns.
+async fn settle(app: &AppHandle) {
 	const POLL: Duration = Duration::from_millis(10);
 	const GIVE_UP: Duration = Duration::from_millis(500);
 	/// The window that receives the focus is not necessarily ready for input the instant it receives it.
 	const SETTLE: Duration = Duration::from_millis(40);
-
-	if let Err(error) = hide_deck(app) {
-		log::warn!("Failed to put the deck window away: {error}");
-	}
 
 	if let Some(window) = app.get_webview_window(DECK) {
 		let mut waited = Duration::ZERO;
@@ -203,6 +253,68 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut) {
 		log::warn!("Failed to handle a global shortcut: {error}");
 	}
 }
+
+/// Keep track of the window the focus should go back to.
+///
+/// The deck window mostly cannot take the focus, but it does for its menu, and the taskbar can give it the focus at any
+/// time whatever its style says, so the window that had it is noted as it changes rather than only when the deck takes
+/// it. The focus does not move often and asking which window has it is a single call, so a slow poll is enough.
+#[cfg(windows)]
+fn watch_focus(app: &AppHandle) {
+	const POLL: Duration = Duration::from_millis(400);
+
+	let app = app.clone();
+	tauri::async_runtime::spawn(async move {
+		loop {
+			tokio::time::sleep(POLL).await;
+			if app.get_webview_window(DECK).is_none() {
+				return;
+			}
+			if !holds_focus(&app) {
+				remember_focus(&app);
+			}
+		}
+	});
+}
+
+#[cfg(windows)]
+fn remember_focus(app: &AppHandle) {
+	use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+	// SAFETY: the call takes no arguments, and the handle it returns is only remembered, never dereferenced.
+	let foreground = unsafe { GetForegroundWindow() } as isize;
+	let deck = app
+		.get_webview_window(DECK)
+		.and_then(|window| window.hwnd().ok())
+		.map(|handle| handle.0 as isize);
+
+	// A window of the applet's own is not somewhere the focus should be sent back to.
+	if foreground == 0 || Some(foreground) == deck {
+		return;
+	}
+	*app.state::<State>().previous_focus.lock().unwrap() = Some(foreground);
+}
+
+#[cfg(windows)]
+fn restore_focus(app: &AppHandle) {
+	use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+
+	let Some(window) = app.state::<State>().previous_focus.lock().unwrap().take() else {
+		return;
+	};
+	// SAFETY: the handle came from the window system; one that has since gone away makes the call fail rather than
+	// do something else.
+	unsafe { SetForegroundWindow(window as _) };
+}
+
+/// Handing the focus back is Windows only; elsewhere an unfocusable window is expected to be enough, and where it is
+/// not, a press waits for the focus to move on its own before giving up on it.
+#[cfg(not(windows))]
+fn watch_focus(_app: &AppHandle) {}
+#[cfg(not(windows))]
+fn remember_focus(_app: &AppHandle) {}
+#[cfg(not(windows))]
+fn restore_focus(_app: &AppHandle) {}
 
 /// A rectangle of the deck window, in physical pixels relative to the top left of the window, that should catch mouse input.
 #[derive(Clone, Copy, serde::Deserialize)]
