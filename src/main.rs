@@ -65,26 +65,12 @@ async fn remember(
 
 #[tauri::command]
 async fn press(controller: String, position: u8, pressed: bool) {
-	let device = bridge::DEVICE_ID.to_owned();
-	let result = match (controller.as_str(), pressed) {
-		("Encoder", true) => openaction::device_plugin::encoder_down(device, position).await,
-		("Encoder", false) => openaction::device_plugin::encoder_up(device, position).await,
-		(_, true) => openaction::device_plugin::key_down(device, position).await,
-		(_, false) => openaction::device_plugin::key_up(device, position).await,
-	};
-	if let Err(error) = result {
-		log::error!("Failed to send a press to OpenDeck: {error}");
-	}
+	bridge::press(&controller, position, pressed).await;
 }
 
 #[tauri::command]
 async fn rotate(position: u8, ticks: i16) {
-	if let Err(error) =
-		openaction::device_plugin::encoder_change(bridge::DEVICE_ID.to_owned(), position, ticks)
-			.await
-	{
-		log::error!("Failed to send an encoder rotation to OpenDeck: {error}");
-	}
+	bridge::rotate(position, ticks).await;
 }
 
 #[tauri::command]
@@ -117,11 +103,11 @@ async fn open_settings(app: tauri::AppHandle) {
 	}
 }
 
-/// Leave OpenDeck without a virtual device and quit.
+/// Close the applet, leaving OpenDeck without the virtual device until it is opened again.
 #[tauri::command]
 async fn exit_applet(app: tauri::AppHandle) {
 	bridge::shutdown().await;
-	window::quit(&app).await;
+	window::close_applet(&app);
 }
 
 fn main() {
@@ -198,6 +184,16 @@ fn main() {
 
 			Ok(())
 		})
-		.run(tauri::generate_context!())
-		.expect("failed to run the Virtual Deck applet");
+		.build(tauri::generate_context!())
+		.expect("failed to build the Virtual Deck applet")
+		.run(|_app, event| {
+			// Closing the applet leaves the plugin running with no windows, ready to open them again, so the usual
+			// "the last window closed, so quit" behaviour is prevented. An explicit exit carries a code and still quits.
+			if let tauri::RunEvent::ExitRequested {
+				code: None, api, ..
+			} = event
+			{
+				api.prevent_exit();
+			}
+		});
 }

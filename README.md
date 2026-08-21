@@ -27,7 +27,11 @@ window. On Windows the window's input region is shaped to the keys, and on other
 cursor while it is over its transparent parts.
 
 Closing the window minimizes it rather than quitting, so it can be brought back from the taskbar. **Exit** in the menu
-takes the virtual device away from OpenDeck and quits the applet; reload the plugin in OpenDeck to start it again.
+closes the applet: its windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running so
+that it can be opened again.
+
+To open it again, press the gear beside Virtual Deck in OpenDeck's plugin manager, or use the shortcut that shows the
+deck. The gear opens the applet if it is closed and then shows the settings window.
 
 ## Settings
 
@@ -41,6 +45,10 @@ The settings window is opened from the handle menu and holds:
 
 Settings are stored as this plugin's global settings in OpenDeck, so they follow the plugin rather than the machine.
 
+The settings window is also what the gear beside this plugin in OpenDeck's plugin manager opens; that gear appears
+because the manifest declares `HasSettingsInterface`, and OpenDeck then sends the plugin a `showSettingsInterface`
+event when it is pressed.
+
 ## Building
 
 The plugin builds like the starter pack, into a folder OpenDeck can load:
@@ -51,6 +59,10 @@ deno run -A build.ts <output directory> <target triple>
 
 The applet is a Tauri application, so its frontend (`ui/`) is embedded into the binary at compile time and the usual
 webview runtime for the platform is required: WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS.
+
+The OpenAction protocol is spoken directly rather than through the `openaction` crate, because this plugin needs the
+`showSettingsInterface` event, which the crate does not know about and drops along with everything else it does not
+recognise.
 
 ## Platform notes
 

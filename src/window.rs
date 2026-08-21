@@ -32,9 +32,18 @@ pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 	Ok(())
 }
 
-/// Show the deck window, optionally hiding it again as soon as a key or Escape is pressed.
+/// Show the deck window, optionally hiding it again as soon as a key or Escape is pressed. The window is built if the
+/// applet was closed earlier, which is how OpenDeck's plugin settings button brings it back.
 pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
 	*app.state::<State>().one_shot.lock().unwrap() = one_shot;
+
+	if app.get_webview_window(DECK).is_none() {
+		create_deck(app)?;
+		// The device is registered again for the deck that is about to appear.
+		let handle = app.clone();
+		tauri::async_runtime::spawn(async move { crate::bridge::ensure_registered(&handle).await });
+		return Ok(());
+	}
 
 	on_main_thread(app, move |app| {
 		let Some(window) = app.get_webview_window(DECK) else {
@@ -59,8 +68,9 @@ pub fn hide_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 }
 
 pub fn toggle_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
+	// With the applet closed there is no window to toggle, so a shortcut opens it again.
 	let Some(window) = app.get_webview_window(DECK) else {
-		return Ok(());
+		return show_deck(app, one_shot);
 	};
 
 	let away = window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false);
@@ -96,15 +106,12 @@ pub fn open_settings(app: &AppHandle) -> Result<(), tauri::Error> {
 	Ok(())
 }
 
-/// Quit the applet, giving its windows a chance to go away first: a process that exits while its webviews are still
-/// alive leaves the webview runtime unable to unregister its window class, which it reports as an error.
-pub async fn quit(app: &AppHandle) {
+/// Close the applet: its windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running so
+/// that the gear beside it in OpenDeck's plugin manager, or a global shortcut, can bring it back.
+pub fn close_applet(app: &AppHandle) {
 	for (_, window) in app.webview_windows() {
 		let _ = window.destroy();
 	}
-
-	tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-	app.exit(0);
 }
 
 fn on_main_thread<F: FnOnce(&AppHandle) -> Result<(), tauri::Error> + Send + 'static>(

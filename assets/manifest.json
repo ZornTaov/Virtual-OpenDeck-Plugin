@@ -16,6 +16,7 @@
 	"Icon": "icons/plugin",
 	"Category": "Virtual Deck",
 	"DeviceNamespace": "vd",
+	"HasSettingsInterface": true,
 	"Actions": [],
 	"OS": [
 		{
