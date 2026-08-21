@@ -1,0 +1,217 @@
+//! The applet's windows: the deck itself, and the settings window opened from its handle.
+
+use crate::state::State;
+
+use std::str::FromStr;
+
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+
+pub const DECK: &str = "deck";
+pub const SETTINGS: &str = "settings";
+
+/// Build the deck window. It is undecorated and transparent so that only the keys themselves are visible, and it is
+/// created hidden because it sizes and positions itself once it knows how large its grid is.
+pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
+	if app.get_webview_window(DECK).is_some() {
+		return Ok(());
+	}
+
+	WebviewWindowBuilder::new(app, DECK, WebviewUrl::App("deck.html".into()))
+		.title("Virtual Deck")
+		.inner_size(600.0, 400.0)
+		.decorations(false)
+		.transparent(true)
+		.always_on_top(true)
+		.visible(false)
+		.shadow(false)
+		.resizable(false)
+		.disable_drag_drop_handler()
+		.build()?;
+
+	Ok(())
+}
+
+/// Show the deck window, optionally hiding it again as soon as a key or Escape is pressed.
+pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
+	*app.state::<State>().one_shot.lock().unwrap() = one_shot;
+
+	on_main_thread(app, move |app| {
+		let Some(window) = app.get_webview_window(DECK) else {
+			return Ok(());
+		};
+		window.unminimize()?;
+		window.show()?;
+		window.set_focus()?;
+		// The window places itself, since only the page knows where its keys are.
+		let _ = window.emit("shown", one_shot);
+		Ok(())
+	})
+}
+
+/// Put the deck window away. It is minimized rather than hidden so that it can always be brought back from the taskbar,
+/// even when no global shortcut is configured.
+pub fn hide_deck(app: &AppHandle) -> Result<(), tauri::Error> {
+	on_main_thread(app, |app| match app.get_webview_window(DECK) {
+		Some(window) => window.minimize(),
+		None => Ok(()),
+	})
+}
+
+pub fn toggle_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
+	let Some(window) = app.get_webview_window(DECK) else {
+		return Ok(());
+	};
+
+	let away = window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false);
+	match away {
+		true => show_deck(app, one_shot),
+		false => hide_deck(app),
+	}
+}
+
+/// Open the settings window, or focus it if it is already open.
+pub fn open_settings(app: &AppHandle) -> Result<(), tauri::Error> {
+	on_main_thread(app, |app| {
+		if let Some(window) = app.get_webview_window(SETTINGS) {
+			window.unminimize()?;
+			window.show()?;
+			return window.set_focus();
+		}
+
+		WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
+			.title("Virtual Deck Settings")
+			.inner_size(560.0, 620.0)
+			.min_inner_size(420.0, 420.0)
+			.resizable(true)
+			.build()?;
+
+		Ok(())
+	})
+}
+
+fn on_main_thread<F: FnOnce(&AppHandle) -> Result<(), tauri::Error> + Send + 'static>(
+	app: &AppHandle,
+	task: F,
+) -> Result<(), tauri::Error> {
+	let app = app.clone();
+	app.clone().run_on_main_thread(move || {
+		if let Err(error) = task(&app) {
+			log::error!("Failed to update a window: {error}");
+		}
+	})
+}
+
+/// Register the configured global shortcuts, replacing any that were registered before.
+pub fn update_shortcuts(app: &AppHandle) {
+	let shortcuts = app.global_shortcut();
+	if let Err(error) = shortcuts.unregister_all() {
+		log::warn!("Failed to unregister global shortcuts: {error}");
+	}
+
+	let config = app.state::<State>().config.lock().unwrap().clone();
+	for value in [&config.toggle_shortcut, &config.one_shot_shortcut] {
+		if value.is_empty() {
+			continue;
+		}
+		match Shortcut::from_str(value) {
+			Ok(shortcut) => {
+				if let Err(error) = shortcuts.register(shortcut) {
+					log::warn!("Failed to register the global shortcut {value}: {error}");
+				}
+			}
+			Err(error) => log::warn!("Failed to parse the global shortcut {value}: {error}"),
+		}
+	}
+}
+
+pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut) {
+	let config = app.state::<State>().config.lock().unwrap().clone();
+	let matches = |value: &str| {
+		!value.is_empty()
+			&& Shortcut::from_str(value)
+				.map(|parsed| parsed.id() == shortcut.id())
+				.unwrap_or(false)
+	};
+
+	let result = if matches(&config.toggle_shortcut) {
+		toggle_deck(app, false)
+	} else if matches(&config.one_shot_shortcut) {
+		toggle_deck(app, true)
+	} else {
+		Ok(())
+	};
+
+	if let Err(error) = result {
+		log::warn!("Failed to handle a global shortcut: {error}");
+	}
+}
+
+/// A rectangle of the deck window, in physical pixels relative to the top left of the window, that should catch mouse input.
+#[derive(Clone, Copy, serde::Deserialize)]
+pub struct HitRect {
+	pub x: i32,
+	pub y: i32,
+	pub width: i32,
+	pub height: i32,
+	/// Corner radius, so that the corners of round keys are not caught by the window either.
+	pub radius: i32,
+}
+
+/// Whether this platform can shape the window's input region. Where it cannot, the deck window falls back to toggling
+/// whether the whole window ignores the cursor as it moves over the transparent parts of the window.
+pub fn hit_region_supported() -> bool {
+	cfg!(windows)
+}
+
+/// Restrict mouse input (and drawing) to the given parts of the deck window, so that clicks anywhere else reach whatever is behind it.
+pub fn set_hit_region(app: &AppHandle, rects: Vec<HitRect>) -> Result<(), tauri::Error> {
+	on_main_thread(app, move |app| {
+		let Some(window) = app.get_webview_window(DECK) else {
+			return Ok(());
+		};
+		apply_hit_region(&window, &rects)
+	})
+}
+
+#[cfg(windows)]
+fn apply_hit_region(window: &tauri::WebviewWindow, rects: &[HitRect]) -> Result<(), tauri::Error> {
+	use windows_sys::Win32::Graphics::Gdi::{
+		CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+	};
+
+	let hwnd = window.hwnd()?.0 as _;
+
+	// SAFETY: the handle belongs to a window that is alive for the duration of this call, which happens on the main thread.
+	unsafe {
+		// Without any rectangles the window is left unshaped rather than being made entirely uninteractive.
+		if rects.is_empty() {
+			SetWindowRgn(hwnd, std::ptr::null_mut(), 1);
+			return Ok(());
+		}
+
+		let region = CreateRectRgn(0, 0, 0, 0);
+		for rect in rects {
+			let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+			let part = match rect.radius {
+				0 => CreateRectRgn(rect.x, rect.y, right, bottom),
+				radius => CreateRoundRectRgn(rect.x, rect.y, right, bottom, radius * 2, radius * 2),
+			};
+			CombineRgn(region, region, part, RGN_OR);
+			DeleteObject(part);
+		}
+
+		// The system takes ownership of the region here, so it must not be deleted afterwards.
+		SetWindowRgn(hwnd, region, 1);
+	}
+
+	Ok(())
+}
+
+#[cfg(not(windows))]
+fn apply_hit_region(
+	_window: &tauri::WebviewWindow,
+	_rects: &[HitRect],
+) -> Result<(), tauri::Error> {
+	Ok(())
+}

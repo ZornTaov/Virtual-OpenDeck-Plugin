@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Virtual Deck Settings</title>
+		<link rel="stylesheet" href="settings.css" />
+	</head>
+	<body>
+		<h1>Virtual Deck</h1>
+
+		<section>
+			<h2>Device</h2>
+			<p class="note">The size of the virtual device OpenDeck shows alongside your hardware. Changing it registers the device again.</p>
+
+			<label for="rows">Rows</label>
+			<input id="rows" type="number" min="1" max="8" />
+
+			<label for="columns">Columns</label>
+			<input id="columns" type="number" min="1" max="16" />
+
+			<label for="encoders">Encoders</label>
+			<input id="encoders" type="number" min="0" max="8" />
+		</section>
+
+		<section>
+			<h2>Window</h2>
+
+			<label for="placement">Placement</label>
+			<select id="placement">
+				<option value="cursor">Centred on the cursor</option>
+				<option value="cursor_key">Last pressed key on the cursor</option>
+				<option value="last">Where it was last</option>
+				<option value="system">Wherever the system opens it</option>
+			</select>
+
+			<label for="zoom">Zoom</label>
+			<div class="row">
+				<input id="zoom" type="range" min="0.5" max="3" step="0.25" />
+				<span id="zoom-value" class="value"></span>
+			</div>
+
+			<label for="hide-empty">Hide empty keys</label>
+			<input id="hide-empty" type="checkbox" />
+		</section>
+
+		<section>
+			<h2>Global shortcuts</h2>
+			<p class="note">Shortcuts work while other programs are focused. Click a shortcut to record one, and press Escape to cancel.</p>
+
+			<label for="toggle-shortcut">Show or hide the deck</label>
+			<div class="row">
+				<button id="toggle-shortcut" type="button" class="shortcut"></button>
+				<button id="toggle-shortcut-clear" type="button" class="clear" title="Clear shortcut">✕</button>
+			</div>
+
+			<label for="one-shot-shortcut">Show until a key is pressed</label>
+			<div class="row">
+				<button id="one-shot-shortcut" type="button" class="shortcut"></button>
+				<button id="one-shot-shortcut-clear" type="button" class="clear" title="Clear shortcut">✕</button>
+			</div>
+		</section>
+
+		<footer>
+			<span id="status" class="note"></span>
+			<button id="close" type="button">Close</button>
+		</footer>
+
+		<script src="settings.js"></script>
+	</body>
+</html>

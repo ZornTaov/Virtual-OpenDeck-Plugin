@@ -1,0 +1,60 @@
+# Virtual Deck
+
+An OpenDeck plugin that registers a virtual device and shows it on screen as a frameless, always on top applet, so a
+deck can be used without any hardware.
+
+The plugin runs as its own process, as every OpenDeck plugin does, and talks to OpenDeck over the plugin WebSocket:
+
+- it registers a virtual device in the `vd` device namespace, which OpenDeck then shows alongside any hardware, so
+  actions are assigned to it in the OpenDeck window as usual;
+- OpenDeck renders the keys of that device and sends their images to this plugin, which is what the applet draws;
+- clicking a key sends a press back to OpenDeck, which runs the action just as a physical key would.
+
+Nothing outside of this folder is modified, and OpenDeck itself needs no changes.
+
+## The applet
+
+The deck window has no title bar. A small handle sits above the first key:
+
+- **drag** it to move the window;
+- **right click** it (or focus it and press Enter) for the menu.
+
+The menu holds the settings window, a toggle to hide keys with no action assigned, the zoom controls
+(also `Ctrl +`, `Ctrl -` and `Ctrl 0`), Minimize, and Exit.
+
+Clicks only land on the keys, the handle and the menu; anywhere else they pass through to whatever is behind the
+window. On Windows the window's input region is shaped to the keys, and on other platforms the window ignores the
+cursor while it is over its transparent parts.
+
+Closing the window minimizes it rather than quitting, so it can be brought back from the taskbar. **Exit** in the menu
+takes the virtual device away from OpenDeck and quits the applet; reload the plugin in OpenDeck to start it again.
+
+## Settings
+
+The settings window is opened from the handle menu and holds:
+
+- the size of the virtual device (rows, columns and encoders), which registers the device again when it changes;
+- where the deck window appears when it is shown: centred on the cursor, with the last pressed key under the cursor,
+  where it was last, or wherever the system puts it;
+- the zoom and whether empty keys are hidden;
+- two global shortcuts: one that shows or hides the deck, and one that shows it until a key or Escape is pressed.
+
+Settings are stored as this plugin's global settings in OpenDeck, so they follow the plugin rather than the machine.
+
+## Building
+
+The plugin builds like the starter pack, into a folder OpenDeck can load:
+
+```sh
+deno run -A build.ts <output directory> <target triple>
+```
+
+The applet is a Tauri application, so its frontend (`ui/`) is embedded into the binary at compile time and the usual
+webview runtime for the platform is required: WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS.
+
+## Platform notes
+
+- Window shaping is Windows only; elsewhere the window falls back to ignoring the cursor as a whole, which needs a
+  cursor position from the window system. Wayland does not report one, so there the window stays solid and clicks do
+  not pass through it.
+- Global shortcuts are unavailable on Wayland, and transparency on Linux needs a running compositor.

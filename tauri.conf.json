@@ -1,0 +1,20 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "Virtual Deck",
+	"identifier": "com.zorntaov.virtualdeck",
+	"version": "0.1.0",
+	"build": {
+		"frontendDist": "ui"
+	},
+	"app": {
+		"windows": [],
+		"withGlobalTauri": true,
+		"security": {
+			"csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost"
+		}
+	},
+	"bundle": {
+		"active": false,
+		"icon": ["icons/icon.png", "icons/icon.ico"]
+	}
+}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Virtual Deck</title>
+		<link rel="stylesheet" href="deck.css" />
+	</head>
+	<body>
+		<div id="bar">
+			<div id="handle" data-solid role="button" tabindex="0" title="Drag to move the deck; right click for options"></div>
+			<div id="menu" data-solid hidden>
+				<button id="menu-settings" type="button">Virtual Deck settings…</button>
+				<button id="menu-hide-empty" type="button"><span>Hide empty keys</span><span class="tick" id="hide-empty-tick">✓</span></button>
+				<button id="menu-zoom-in" type="button"><span>Zoom in</span><span class="hint">Ctrl +</span></button>
+				<button id="menu-zoom-out" type="button"><span>Zoom out</span><span class="hint">Ctrl -</span></button>
+				<button id="menu-zoom-reset" type="button"><span>Reset zoom</span><span class="hint">Ctrl 0</span></button>
+				<button id="menu-minimize" type="button">Minimize</button>
+				<button id="menu-exit" type="button" class="danger">Exit Virtual Deck</button>
+			</div>
+		</div>
+
+		<div id="stage">
+			<div id="grid"></div>
+		</div>
+
+		<script src="deck.js"></script>
+	</body>
+</html>

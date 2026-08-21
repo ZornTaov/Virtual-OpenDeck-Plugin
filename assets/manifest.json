@@ -1,0 +1,33 @@
+{
+	"Name": "Virtual Deck",
+	"Description": "An on-screen deck that mirrors a virtual device, always on top of other windows",
+	"Author": "ZornTaov",
+	"Version": "0.1.0",
+	"CodePaths": {
+		"x86_64-pc-windows-msvc": "x86_64-pc-windows-msvc/bin/opendeck-virtualdeck.exe",
+		"x86_64-apple-darwin": "x86_64-apple-darwin/bin/opendeck-virtualdeck",
+		"aarch64-apple-darwin": "aarch64-apple-darwin/bin/opendeck-virtualdeck",
+		"x86_64-unknown-linux-gnu": "x86_64-unknown-linux-gnu/bin/opendeck-virtualdeck",
+		"aarch64-unknown-linux-gnu": "aarch64-unknown-linux-gnu/bin/opendeck-virtualdeck"
+	},
+	"CodePathWin": "x86_64-pc-windows-msvc/bin/opendeck-virtualdeck.exe",
+	"CodePathMac": "x86_64-apple-darwin/bin/opendeck-virtualdeck",
+	"CodePathLin": "x86_64-unknown-linux-gnu/bin/opendeck-virtualdeck",
+	"Icon": "icons/plugin",
+	"Category": "Virtual Deck",
+	"DeviceNamespace": "vd",
+	"Actions": [],
+	"OS": [
+		{
+			"Platform": "windows",
+			"MinimumVersion": "10"
+		},
+		{
+			"Platform": "mac",
+			"MinimumVersion": "10.15"
+		},
+		{
+			"Platform": "linux"
+		}
+	]
+}

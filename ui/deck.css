@@ -1,0 +1,151 @@
+* {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0;
+}
+
+html,
+body {
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	/* Only the keys, the handle and the menu are drawn; everything else is see through. */
+	background: transparent;
+	font-family: system-ui, sans-serif;
+	color: #d4d4d4;
+	user-select: none;
+	cursor: default;
+}
+
+#bar {
+	display: flex;
+	align-items: center;
+	height: 20px;
+	padding: 0 8px;
+}
+
+#handle {
+	width: 48px;
+	height: 10px;
+	border: 1px solid #737373;
+	border-radius: 999px;
+	background: rgb(82 82 82 / 90%);
+	cursor: move;
+}
+
+#handle:hover {
+	background: #737373;
+}
+
+#menu {
+	position: absolute;
+	left: 8px;
+	top: 20px;
+	z-index: 10;
+	width: 232px;
+	overflow: hidden;
+	border: 1px solid #525252;
+	border-radius: 8px;
+	background: #404040;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+#menu[hidden] {
+	display: none;
+}
+
+#menu button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	padding: 8px;
+	border: none;
+	border-bottom: 1px solid #525252;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+#menu button:last-child {
+	border-bottom: none;
+}
+
+#menu button:hover,
+#menu button:focus-visible {
+	background: #525252;
+	outline: none;
+}
+
+#menu button.danger {
+	color: #f87171;
+}
+
+#menu .hint {
+	color: #a3a3a3;
+	font-size: 11px;
+	font-weight: 400;
+}
+
+#menu .tick {
+	visibility: hidden;
+}
+
+#menu .tick.on {
+	visibility: visible;
+}
+
+#stage {
+	overflow: hidden;
+}
+
+#grid {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap);
+	width: max-content;
+	padding: var(--pad);
+	transform-origin: top left;
+}
+
+.keypad {
+	display: grid;
+	gap: var(--gap);
+}
+
+.encoders {
+	display: flex;
+	gap: var(--gap);
+}
+
+.key {
+	display: block;
+	width: var(--key);
+	height: var(--key);
+	border: 3px solid #404040;
+	border-radius: 18px;
+	background: #000;
+	object-fit: cover;
+	cursor: pointer;
+}
+
+.key.empty {
+	background: transparent;
+}
+
+.key.hidden {
+	/* Hidden keys keep their place in the grid but catch neither the eye nor the cursor. */
+	visibility: hidden;
+}
+
+.key.encoder {
+	border-radius: 50%;
+}
+
+.key.pressed {
+	filter: brightness(1.35);
+}
