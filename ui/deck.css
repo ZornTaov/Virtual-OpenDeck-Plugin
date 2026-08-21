@@ -100,7 +100,9 @@ body {
 }
 
 #stage {
-	overflow: hidden;
+	/* The grid is scaled by the zoom, which does not change how much room it takes up in the layout, so this must not
+	   clip: it would cut the bottom rows off as soon as the zoom went above 100%. The window itself does the clipping. */
+	overflow: visible;
 }
 
 #grid {
