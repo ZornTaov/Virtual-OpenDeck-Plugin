@@ -121,7 +121,7 @@ async fn open_settings(app: tauri::AppHandle) {
 #[tauri::command]
 async fn exit_applet(app: tauri::AppHandle) {
 	bridge::shutdown().await;
-	app.exit(0);
+	window::quit(&app).await;
 }
 
 fn main() {

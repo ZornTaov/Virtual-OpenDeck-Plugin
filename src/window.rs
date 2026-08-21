@@ -96,6 +96,17 @@ pub fn open_settings(app: &AppHandle) -> Result<(), tauri::Error> {
 	Ok(())
 }
 
+/// Quit the applet, giving its windows a chance to go away first: a process that exits while its webviews are still
+/// alive leaves the webview runtime unable to unregister its window class, which it reports as an error.
+pub async fn quit(app: &AppHandle) {
+	for (_, window) in app.webview_windows() {
+		let _ = window.destroy();
+	}
+
+	tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+	app.exit(0);
+}
+
 fn on_main_thread<F: FnOnce(&AppHandle) -> Result<(), tauri::Error> + Send + 'static>(
 	app: &AppHandle,
 	task: F,
