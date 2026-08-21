@@ -99,14 +99,22 @@ fn set_hit_region(app: tauri::AppHandle, rects: Vec<window::HitRect>) -> bool {
 	true
 }
 
+/// The windows have no visible console of their own, so they report failures into the log OpenDeck keeps for this plugin.
+#[tauri::command]
+fn log(message: String) {
+	log::warn!("{message}");
+}
+
 #[tauri::command]
 fn minimize_deck(app: tauri::AppHandle) {
 	let _ = window::hide_deck(&app);
 }
 
 #[tauri::command]
-fn open_settings(app: tauri::AppHandle) {
-	let _ = window::open_settings(&app);
+async fn open_settings(app: tauri::AppHandle) {
+	if let Err(error) = window::open_settings(&app) {
+		log::error!("Failed to open the settings window: {error}");
+	}
 }
 
 /// Leave OpenDeck without a virtual device and quit.
@@ -149,6 +157,7 @@ fn main() {
 			press,
 			rotate,
 			set_hit_region,
+			log,
 			minimize_deck,
 			open_settings,
 			exit_applet,

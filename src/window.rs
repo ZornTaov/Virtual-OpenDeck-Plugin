@@ -71,23 +71,29 @@ pub fn toggle_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> 
 }
 
 /// Open the settings window, or focus it if it is already open.
+///
+/// The window is built on whichever thread asks for it, and deliberately not on the main thread: building a window from
+/// inside a task dispatched to the main thread leaves it with a webview that never loads its page, so it comes up blank.
 pub fn open_settings(app: &AppHandle) -> Result<(), tauri::Error> {
-	on_main_thread(app, |app| {
-		if let Some(window) = app.get_webview_window(SETTINGS) {
+	if app.get_webview_window(SETTINGS).is_some() {
+		return on_main_thread(app, |app| {
+			let Some(window) = app.get_webview_window(SETTINGS) else {
+				return Ok(());
+			};
 			window.unminimize()?;
 			window.show()?;
-			return window.set_focus();
-		}
+			window.set_focus()
+		});
+	}
 
-		WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
-			.title("Virtual Deck Settings")
-			.inner_size(560.0, 620.0)
-			.min_inner_size(420.0, 420.0)
-			.resizable(true)
-			.build()?;
+	WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
+		.title("Virtual Deck Settings")
+		.inner_size(560.0, 620.0)
+		.min_inner_size(420.0, 420.0)
+		.resizable(true)
+		.build()?;
 
-		Ok(())
-	})
+	Ok(())
 }
 
 fn on_main_thread<F: FnOnce(&AppHandle) -> Result<(), tauri::Error> + Send + 'static>(

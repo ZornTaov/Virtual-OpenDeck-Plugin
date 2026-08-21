@@ -4,14 +4,19 @@ const windows = window.__TAURI__.window;
 
 const deck = windows.getCurrentWindow();
 
+window.addEventListener("error", (event) => invoke("log", { message: `deck page error: ${event.message} (${event.filename}:${event.lineno})` }));
+window.addEventListener("unhandledrejection", (event) => invoke("log", { message: `deck page rejection: ${event.reason}` }));
+invoke("log", { message: "deck page loaded" });
+
 // Layout, in CSS pixels before the zoom is applied.
 const KEY = 96;
 const GAP = 12;
 const PAD = 8;
 const HANDLE = 20;
-// The menu is drawn inside the window, so the window is never smaller than the menu.
-const MENU_WIDTH = 8 + 232 + 8;
-const MENU_HEIGHT = 250;
+// The menu is drawn inside the window, so the window is never smaller than the menu. Its size is measured rather than
+// assumed, since it depends on the fonts the system ends up using.
+let menuWidth = 248;
+let menuHeight = 260;
 
 let config = { rows: 3, columns: 5, encoders: 0, zoom: 1, hide_empty: false, placement: "cursor", last_position: null, last_key: null };
 let images = {};
@@ -107,7 +112,7 @@ function applyImages() {
 		key.classList.toggle("empty", !image);
 		key.classList.toggle("hidden", !image && config.hide_empty);
 	}
-	updateRegion();
+	scheduleRegion();
 }
 
 // --- window size, placement and shaping -----------------------------------------------------------------------------
@@ -127,17 +132,33 @@ function gridSize() {
 	return { width, height };
 }
 
+// The menu is laid out but never painted here: the measurement and the hiding happen within the same frame.
+function measureMenu() {
+	const wasHidden = menu.hidden;
+	menu.hidden = false;
+	const rect = menu.getBoundingClientRect();
+	menu.hidden = wasHidden;
+
+	if (rect.width <= 0 || rect.height <= 0) return false;
+	const width = Math.ceil(rect.left + rect.width + 8);
+	const height = Math.ceil(rect.top + rect.height + 8);
+	const changed = width != menuWidth || height != menuHeight;
+	menuWidth = width;
+	menuHeight = height;
+	return changed;
+}
+
 async function resize() {
 	const size = gridSize();
 	grid.style.transform = `scale(${config.zoom})`;
 
-	const width = Math.max(size.width * config.zoom, MENU_WIDTH);
-	const height = Math.max(size.height * config.zoom + HANDLE, MENU_HEIGHT);
+	const width = Math.max(size.width * config.zoom, menuWidth);
+	const height = Math.max(size.height * config.zoom + HANDLE, menuHeight);
 	try {
 		await deck.setSize(new windows.LogicalSize(Math.min(width, screen.availWidth), Math.min(height, screen.availHeight)));
 	} catch {}
 	await refreshGeometry();
-	updateRegion();
+	scheduleRegion();
 }
 
 // Where the window should be when it is shown, according to the placement setting.
@@ -182,7 +203,7 @@ async function place() {
 		}
 		await deck.setPosition(new windows.PhysicalPosition(x, y));
 	} catch (error) {
-		console.error("Failed to position the deck window:", error);
+		invoke("log", { message: `Failed to position the deck window: ${error}` });
 	} finally {
 		await refreshGeometry();
 	}
@@ -209,7 +230,7 @@ async function putAway() {
 // Where the platform can shape a window's input region (Windows) the system does the hit testing, and where it cannot
 // the cursor is polled and the window is made solid whenever the cursor is over something visible.
 let regionSupported = null;
-let regionUpdate = null;
+let regionBusy = false;
 let regionDirty = false;
 let lastRects = "";
 
@@ -239,11 +260,16 @@ function solidRects() {
 
 function updateRegion() {
 	if (regionSupported === false) return;
-	if (regionUpdate) {
+	// A region update is in flight; note that another one is due once it finishes.
+	if (regionBusy) {
 		regionDirty = true;
 		return;
 	}
-	regionUpdate = (async () => {
+
+	// The flag is raised before the work starts rather than after, because the work below can finish synchronously,
+	// and lowering a flag that had not been raised yet would leave it raised forever.
+	regionBusy = true;
+	(async () => {
 		try {
 			const rects = JSON.stringify(solidRects());
 			// Reshaping the window redraws it, so don't do it when nothing about the layout actually moved.
@@ -258,9 +284,11 @@ function updateRegion() {
 					await setIgnoreCursor(false);
 				}
 			}
-		} catch {
+		} catch (error) {
+			// The window has no visible console, so failures go to the log OpenDeck keeps for this plugin.
+			invoke("log", { message: `Failed to shape the deck window: ${error}` });
 		} finally {
-			regionUpdate = null;
+			regionBusy = false;
 			if (regionDirty) {
 				regionDirty = false;
 				updateRegion();
@@ -268,6 +296,25 @@ function updateRegion() {
 		}
 	})();
 }
+
+// Anything that changes what the window draws changes which parts of it should be clickable: opening the menu, hiding
+// empty keys, a new key image, a different zoom. Rather than remembering to ask for an update at each of those points,
+// the document is watched for changes and the region is updated once per frame after them.
+let regionFrame = null;
+function scheduleRegion() {
+	if (regionFrame != null) return;
+	regionFrame = requestAnimationFrame(() => {
+		regionFrame = null;
+		updateRegion();
+	});
+}
+
+new MutationObserver(scheduleRegion).observe(document.documentElement, {
+	subtree: true,
+	childList: true,
+	attributes: true,
+	attributeFilter: ["hidden", "class", "style", "src"],
+});
 
 let ignoringCursor = false;
 async function setIgnoreCursor(ignore) {
@@ -323,13 +370,16 @@ const cursorInterval = setInterval(updateCursorPassthrough, 50);
 
 function closeMenu() {
 	menu.hidden = true;
-	updateRegion();
+	scheduleRegion();
 }
 
 function openMenu() {
 	menu.hidden = false;
 	hideEmptyTick.classList.toggle("on", config.hide_empty);
-	updateRegion();
+	// The window must be large enough to hold the menu, or the part of it that sticks out is clipped away.
+	if (measureMenu()) resize();
+	menu.hidden = false;
+	scheduleRegion();
 	menu.querySelector("button")?.focus();
 }
 
@@ -445,5 +495,6 @@ deck.onFocusChanged(({ payload }) => {
 
 	await refreshGeometry();
 	buildGrid();
+	measureMenu();
 	await reveal(oneShot);
 })();

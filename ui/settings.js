@@ -2,6 +2,10 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const settingsWindow = window.__TAURI__.window.getCurrentWindow();
 
+window.addEventListener("error", (event) => invoke("log", { message: `settings page error: ${event.message} (${event.filename}:${event.lineno})` }));
+window.addEventListener("unhandledrejection", (event) => invoke("log", { message: `settings page rejection: ${event.reason}` }));
+invoke("log", { message: "settings page loaded" });
+
 let config = null;
 
 const fields = {
