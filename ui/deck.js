@@ -96,13 +96,34 @@ function createKey(controller, position) {
 		if (!oneShot) invoke("press", { controller, position, pressed: false });
 	});
 	if (controller == "Encoder") {
+		// Turning an encoder is not a press: it never dismisses a one shot deck, since the point of turning one is to
+		// watch what it changes, and each tick is reported as it happens rather than being held back.
+		let turned = 0;
 		key.addEventListener("wheel", (event) => {
 			event.preventDefault();
-			invoke("rotate", { position, ticks: event.deltaY > 0 ? -1 : 1 });
+
+			const delta = notches(event);
+			// Turning back the other way starts over rather than having to undo the fraction of a notch already turned.
+			if (delta * turned < 0) turned = 0;
+			turned += delta;
+
+			// Only whole notches are sent; what is left over is kept for the next event.
+			const ticks = Math.trunc(turned);
+			if (ticks == 0) return;
+			turned -= ticks;
+			invoke("rotate", { position, ticks: -ticks });
 		});
 	}
 
 	return key;
+}
+
+// How far a wheel event turned an encoder, in notches. A wheel with notches reports one of them at a time, but touchpads
+// and free spinning wheels report much smaller amounts far more often, and those add up to a notch instead of each being
+// one. What the amount counts is up to the device: pixels, lines of text, or whole pages.
+function notches(event) {
+	const perNotch = event.deltaMode == 0 ? 100 : event.deltaMode == 1 ? 3 : 1;
+	return event.deltaY / perNotch;
 }
 
 function pressed(controller, position) {

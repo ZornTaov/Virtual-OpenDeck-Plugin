@@ -22,6 +22,9 @@ The deck window has no title bar. A small handle sits above the first key:
 The menu holds the settings window, a toggle to hide keys with no action assigned, the zoom controls
 (also `Ctrl +`, `Ctrl -` and `Ctrl 0`), Minimize, and Exit.
 
+Encoders, if the virtual device has any, are drawn as round keys below the keypad. Clicking one presses it, and the
+scroll wheel over one turns it.
+
 Clicks only land on the keys, the handle and the menu; anywhere else they pass through to whatever is behind the
 window. On Windows the window's input region is shaped to the keys, and on other platforms the window ignores the
 cursor while it is over its transparent parts.
@@ -43,8 +46,9 @@ The settings window is opened from the handle menu and holds:
 - the zoom and whether empty keys are hidden;
 - two global shortcuts: one that shows or hides the deck, and one that shows it until a key or Escape is pressed.
 
-A key pressed in that one shot mode is only reported to OpenDeck once the deck has gone away and the focus is back where
-it was, so that actions which simulate input type into the window that was in front rather than into the deck.
+A key or encoder pressed in that one shot mode is only reported to OpenDeck once the deck has gone away and the focus is
+back where it was, so that actions which simulate input type into the window that was in front rather than into the deck.
+Turning an encoder is not a press: it is reported as it happens and leaves the deck where it is.
 
 Settings are stored as this plugin's global settings in OpenDeck, so they follow the plugin rather than the machine.
 
