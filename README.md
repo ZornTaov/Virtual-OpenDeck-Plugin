@@ -43,6 +43,9 @@ The settings window is opened from the handle menu and holds:
 - the zoom and whether empty keys are hidden;
 - two global shortcuts: one that shows or hides the deck, and one that shows it until a key or Escape is pressed.
 
+A key pressed in that one shot mode is only reported to OpenDeck once the deck has gone away and the focus is back where
+it was, so that actions which simulate input type into the window that was in front rather than into the deck.
+
 Settings are stored as this plugin's global settings in OpenDeck, so they follow the plugin rather than the machine.
 
 The settings window is also what the gear beside this plugin in OpenDeck's plugin manager opens; that gear appears

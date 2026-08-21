@@ -73,21 +73,27 @@ function createKey(controller, position) {
 	key.dataset.controller = controller;
 	key.dataset.position = position;
 
+	// In one shot mode nothing is sent while the key is held: an action that types into the focused window would type
+	// into the deck, which still has the focus. The whole press is sent by the applet once the deck is out of the way.
 	key.addEventListener("mousedown", (event) => {
 		if (event.button != 0) return;
 		key.classList.add("pressed");
-		invoke("press", { controller, position, pressed: true });
+		if (!oneShot) invoke("press", { controller, position, pressed: true });
 	});
 	key.addEventListener("mouseup", (event) => {
 		if (event.button != 0 || !key.classList.contains("pressed")) return;
 		key.classList.remove("pressed");
-		invoke("press", { controller, position, pressed: false });
 		pressed(controller, position);
+
+		if (!oneShot) return invoke("press", { controller, position, pressed: false });
+		oneShot = false;
+		closeMenu();
+		invoke("press_after_hide", { controller, position });
 	});
 	key.addEventListener("mouseleave", () => {
 		if (!key.classList.contains("pressed")) return;
 		key.classList.remove("pressed");
-		invoke("press", { controller, position, pressed: false });
+		if (!oneShot) invoke("press", { controller, position, pressed: false });
 	});
 	if (controller == "Encoder") {
 		key.addEventListener("wheel", (event) => {
@@ -102,7 +108,6 @@ function createKey(controller, position) {
 function pressed(controller, position) {
 	config.last_key = slotKey(controller, position);
 	invoke("remember", { position: null, key: config.last_key });
-	if (oneShot) putAway();
 }
 
 function applyImages() {

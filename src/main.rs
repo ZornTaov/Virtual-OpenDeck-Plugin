@@ -68,6 +68,16 @@ async fn press(controller: String, position: u8, pressed: bool) {
 	bridge::press(&controller, position, pressed).await;
 }
 
+/// Press a key of the virtual device once the deck window is out of the way, which is how a one shot press reaches
+/// OpenDeck: an action that simulates input would otherwise send it to the deck window rather than to the window that
+/// was focused before the deck appeared.
+#[tauri::command]
+async fn press_after_hide(app: tauri::AppHandle, controller: String, position: u8) {
+	window::hide_and_settle(&app).await;
+	bridge::press(&controller, position, true).await;
+	bridge::press(&controller, position, false).await;
+}
+
 #[tauri::command]
 async fn rotate(position: u8, ticks: i16) {
 	bridge::rotate(position, ticks).await;
@@ -141,6 +151,7 @@ fn main() {
 			set_config,
 			remember,
 			press,
+			press_after_hide,
 			rotate,
 			set_hit_region,
 			log,

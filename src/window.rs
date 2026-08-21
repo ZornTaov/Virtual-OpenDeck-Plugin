@@ -3,6 +3,7 @@
 use crate::state::State;
 
 use std::str::FromStr;
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
@@ -61,10 +62,42 @@ pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
 /// Put the deck window away. It is minimized rather than hidden so that it can always be brought back from the taskbar,
 /// even when no global shortcut is configured.
 pub fn hide_deck(app: &AppHandle) -> Result<(), tauri::Error> {
+	*app.state::<State>().one_shot.lock().unwrap() = false;
+
 	on_main_thread(app, |app| match app.get_webview_window(DECK) {
 		Some(window) => window.minimize(),
 		None => Ok(()),
 	})
+}
+
+/// Put the deck window away and wait for the focus to land back on whatever held it before the deck appeared.
+///
+/// This is what a one shot press waits for: an action that simulates typing sends its input to the focused window, so
+/// the deck has to be out of the way before OpenDeck hears about the press at all. Minimizing happens on the event loop
+/// and the system hands the focus on afterwards, so the window is watched until it no longer holds the focus rather
+/// than the minimize being assumed to have taken effect by the time it returns.
+pub async fn hide_and_settle(app: &AppHandle) {
+	const POLL: Duration = Duration::from_millis(10);
+	const GIVE_UP: Duration = Duration::from_millis(500);
+	/// The window that receives the focus is not necessarily ready for input the instant it receives it.
+	const SETTLE: Duration = Duration::from_millis(40);
+
+	if let Err(error) = hide_deck(app) {
+		log::warn!("Failed to put the deck window away: {error}");
+	}
+
+	if let Some(window) = app.get_webview_window(DECK) {
+		let mut waited = Duration::ZERO;
+		while waited < GIVE_UP {
+			tokio::time::sleep(POLL).await;
+			waited += POLL;
+			if !window.is_focused().unwrap_or(false) {
+				break;
+			}
+		}
+	}
+
+	tokio::time::sleep(SETTLE).await;
 }
 
 pub fn toggle_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
