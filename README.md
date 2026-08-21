@@ -67,6 +67,13 @@ deno run -A build.ts <output directory> <target triple>
 The applet is a Tauri application, so its frontend (`ui/`) is embedded into the binary at compile time and the usual
 webview runtime for the platform is required: WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS.
 
+Building it into `src-tauri/target/plugins/` is what makes OpenDeck ship it, but OpenDeck replaces an already installed
+plugin with the one it ships only when the shipped version is the newer of the two. The last number of `Version` in the
+manifest is therefore the build number, and goes up with every change; leaving it alone means OpenDeck keeps running the
+copy it installed earlier, however often the plugin is rebuilt, until that copy is deleted from its plugins directory by
+hand. A build number cannot be a fourth number (`0.1.0.1` is not a version OpenDeck can read, and it gives up on a plugin
+whose version it cannot read) nor build metadata (`0.1.0+2`, which versions are defined to be equal regardless of).
+
 The OpenAction protocol is spoken directly rather than through the `openaction` crate, because this plugin needs the
 `showSettingsInterface` event, which the crate does not know about and drops along with everything else it does not
 recognise.
