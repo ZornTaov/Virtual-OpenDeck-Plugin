@@ -1,0 +1,63 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      # Every target is worth knowing about, so one failing does not cancel the rest.
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+          - runner: macos-latest
+            target: x86_64-apple-darwin
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      # The applet is a Tauri application, so it needs the platform's webview and the libraries around it.
+      - name: install the libraries the webview needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libudev-dev libdbus-1-dev
+
+      - name: check the formatting
+        run: cargo fmt --check
+
+      - name: check for lints
+        run: cargo clippy --target ${{ matrix.target }} --all-targets -- --deny warnings
+
+      - name: build the plugin
+        run: deno run -A build.ts out ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: com.zorntaov.virtualdeck.sdPlugin-${{ matrix.target }}
+          path: out
