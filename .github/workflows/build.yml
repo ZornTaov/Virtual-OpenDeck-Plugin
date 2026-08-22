@@ -3,6 +3,8 @@ name: build
 on:
   push:
     branches: [main]
+    # Naming the branches above leaves tags out unless they are named too, and a tag is what makes a release.
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
