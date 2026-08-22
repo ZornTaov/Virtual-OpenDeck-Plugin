@@ -101,23 +101,20 @@ pub async fn hide_and_settle(app: &AppHandle) {
 /// Whether typing would currently reach the applet rather than whatever the user is working in. The deck only takes the
 /// focus after its menu has been opened, or in one shot mode; simply pressing its keys never gives it the focus.
 pub fn holds_focus(app: &AppHandle) -> bool {
-	if app
+	let window = app
 		.get_webview_window(DECK)
 		.and_then(|window| window.is_focused().ok())
-		.unwrap_or(false)
-	{
-		return true;
-	}
+		.unwrap_or(false);
 
 	// macOS activates an application when a window of it is clicked, whatever that window can do with the keyboard, and
 	// simulated input goes to the active application. The deck window never becomes the key window there, so asking it
 	// is not enough.
 	#[cfg(target_os = "macos")]
-	{
-		return app_is_active(app);
-	}
+	let held = window || app_is_active(app);
 	#[cfg(not(target_os = "macos"))]
-	false
+	let held = window;
+
+	held
 }
 
 /// Let the deck window take the focus, for the menu and its keyboard shortcuts. What held the focus is remembered so
@@ -376,9 +373,9 @@ fn restore_focus(_app: &AppHandle) {}
 
 /// A rectangle of the deck window, in physical pixels relative to the top left of the window, that should catch mouse input.
 ///
-/// Only Windows can shape a window like this, but the page sends the rectangles whatever the platform, so the type is
-/// read nowhere else.
-#[cfg_attr(not(windows), allow(dead_code))]
+/// macOS cannot shape a window like this, but the page sends the rectangles whatever the platform, so the type is read
+/// nowhere there.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[derive(Clone, Copy, serde::Deserialize)]
 pub struct HitRect {
 	pub x: i32,
@@ -392,7 +389,7 @@ pub struct HitRect {
 /// Whether this platform can shape the window's input region. Where it cannot, the deck window falls back to toggling
 /// whether the whole window ignores the cursor as it moves over the transparent parts of the window.
 pub fn hit_region_supported() -> bool {
-	cfg!(windows)
+	!cfg!(target_os = "macos")
 }
 
 /// Restrict mouse input (and drawing) to the given parts of the deck window, so that clicks anywhere else reach whatever is behind it.
@@ -439,7 +436,44 @@ fn apply_hit_region(window: &tauri::WebviewWindow, rects: &[HitRect]) -> Result<
 	Ok(())
 }
 
-#[cfg(not(windows))]
+/// Restrict input to the given rectangles with the window's input shape, which GTK supports on X11 and Wayland alike.
+///
+/// A shape here is made of rectangles alone, so the corners of round keys are not cut out of it and a click in the
+/// corner of a key counts as a press. Nobody can see the difference, and everything between the keys, which is what
+/// matters, still belongs to whatever is behind the window.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn apply_hit_region(window: &tauri::WebviewWindow, rects: &[HitRect]) -> Result<(), tauri::Error> {
+	use gtk::prelude::WidgetExt;
+
+	let gtk_window = window.gtk_window()?;
+	if rects.is_empty() {
+		// Without any rectangles the window is left unshaped rather than being made entirely uninteractive.
+		gtk_window.input_shape_combine_region(None);
+		return Ok(());
+	}
+
+	// The rectangles arrive in the physical pixels that Windows wants; GTK works in the scaled pixels of the desktop.
+	let scale = window.scale_factor()?;
+	let region = cairo::Region::create();
+	for rect in rects {
+		let scaled = cairo::RectangleInt::new(
+			(rect.x as f64 / scale).floor() as i32,
+			(rect.y as f64 / scale).floor() as i32,
+			(rect.width as f64 / scale).ceil() as i32,
+			(rect.height as f64 / scale).ceil() as i32,
+		);
+		if let Err(error) = region.union_rectangle(&scaled) {
+			log::warn!("Failed to add a rectangle to the deck window's shape: {error}");
+		}
+	}
+	gtk_window.input_shape_combine_region(Some(&region));
+
+	Ok(())
+}
+
+/// macOS has no way to shape what a window receives, so the deck falls back there to ignoring the cursor as a whole
+/// whenever it is over the transparent parts of the window.
+#[cfg(target_os = "macos")]
 fn apply_hit_region(
 	_window: &tauri::WebviewWindow,
 	_rects: &[HitRect],

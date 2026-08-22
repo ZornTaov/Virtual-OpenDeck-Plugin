@@ -26,5 +26,10 @@ simplelog = "0.12"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 
+# Shaping what the deck window receives, which on these platforms is GTK's input shape and the region it takes.
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+gtk = "0.18"
+cairo-rs = "0.18"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }

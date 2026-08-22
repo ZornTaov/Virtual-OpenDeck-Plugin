@@ -2158,7 +2158,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "opendeck-virtualdeck"
 version = "0.1.0"
 dependencies = [
+ "cairo-rs",
  "futures-util",
+ "gtk",
  "log",
  "objc2",
  "serde",
