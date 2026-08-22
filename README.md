@@ -10,7 +10,7 @@ The plugin runs as its own process, as every OpenDeck plugin does, and talks to 
 - OpenDeck renders the keys of that device and sends their images to this plugin, which is what the applet draws;
 - clicking a key sends a press back to OpenDeck, which runs the action just as a physical key would.
 
-Nothing outside of this folder is modified, and OpenDeck itself needs no changes.
+OpenDeck itself needs no changes: this is a plugin like any other, built and installed on its own.
 
 ## The applet
 
@@ -63,21 +63,25 @@ event when it is pressed.
 
 ## Building
 
-The plugin builds like the starter pack, into a folder OpenDeck can load:
+The plugin builds like OpenDeck's starter pack, into a folder OpenDeck can load:
 
 ```sh
 deno run -A build.ts <output directory> <target triple>
 ```
 
+That folder is the plugin as OpenDeck wants it: the manifest and icons beside a folder per target triple holding the
+binary. Installing it means putting that folder, named `com.zorntaov.virtualdeck.sdPlugin`, in the `plugins` directory
+of OpenDeck's configuration, or handing a zip of it to OpenDeck's plugin installer.
+
 The applet is a Tauri application, so its frontend (`ui/`) is embedded into the binary at compile time and the usual
 webview runtime for the platform is required: WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS.
 
-Building it into `src-tauri/target/plugins/` is what makes OpenDeck ship it, but OpenDeck replaces an already installed
-plugin with the one it ships only when the shipped version is the newer of the two. The last number of `Version` in the
-manifest is therefore the build number, and goes up with every change; leaving it alone means OpenDeck keeps running the
-copy it installed earlier, however often the plugin is rebuilt, until that copy is deleted from its plugins directory by
-hand. A build number cannot be a fourth number (`0.1.0.1` is not a version OpenDeck can read, and it gives up on a plugin
-whose version it cannot read) nor build metadata (`0.1.0+2`, which versions are defined to be equal regardless of).
+OpenDeck replaces an installed plugin with a newly given one only when the new version is the newer of the two, so the
+last number of `Version` in the manifest is the build number and goes up with every change to the plugin. Leaving it
+alone means OpenDeck keeps running the copy it installed earlier, however often the plugin is rebuilt, until that copy
+is deleted from its plugins directory by hand. A build number cannot be a fourth number (`0.1.0.1` is not a version
+OpenDeck can read, and it gives up on a plugin whose version it cannot read) nor build metadata (`0.1.0+2`, which
+versions are defined to be equal regardless of).
 
 The OpenAction protocol is spoken directly rather than through the `openaction` crate, because this plugin needs the
 `showSettingsInterface` event, which the crate does not know about and drops along with everything else it does not
