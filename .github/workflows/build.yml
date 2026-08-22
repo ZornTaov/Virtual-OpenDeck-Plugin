@@ -61,3 +61,97 @@ jobs:
         with:
           name: com.zorntaov.virtualdeck.sdPlugin-${{ matrix.target }}
           path: out
+
+
+  package:
+    name: package
+    # Only worth doing for a release, or when asked for by hand to check the packaging.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # Every target builds the same manifest and icons beside its own folder of binaries, so they merge into the one
+      # folder OpenDeck installs.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: com.zorntaov.virtualdeck.sdPlugin-*
+          path: merged
+          merge-multiple: true
+
+      - name: assemble the plugin
+        run: |
+          set -euo pipefail
+          plugin=com.zorntaov.virtualdeck.sdPlugin
+          mkdir "$plugin"
+          cp -r merged/. "$plugin/"
+          # Bookkeeping written by `cargo install`, of no use to anyone installing the plugin.
+          rm -f "$plugin"/*/.crates.toml "$plugin"/*/.crates2.json
+
+          # An artifact loses the permissions of whatever went into it, and OpenDeck makes an installed file executable
+          # only where the archive says it is one. Without this the plugin cannot be started on macOS or Linux.
+          chmod +x "$plugin"/*-apple-darwin/bin/* "$plugin"/*-unknown-linux-gnu/bin/*
+
+          # The manifest is what OpenDeck reads to find the binary for the machine it is on, so it decides what has to
+          # be in the package.
+          for target in $(jq -r '.CodePaths | keys[]' assets/manifest.json); do
+            path=$(jq -r --arg target "$target" '.CodePaths[$target]' assets/manifest.json)
+            if [ ! -f "$plugin/$path" ]; then
+              echo "::error::the manifest promises $path for $target, and it was not built"
+              exit 1
+            fi
+            case "$target" in
+              *windows*) ;;
+              *) [ -x "$plugin/$path" ] || { echo "::error::$path is not executable"; exit 1; } ;;
+            esac
+          done
+
+          # Zipped here rather than by the upload, which would drop the permissions all over again.
+          zip -r -q "$plugin.zip" "$plugin"
+          unzip -l "$plugin.zip"
+
+      - name: check the tag against the manifest
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          manifest=$(jq -r .Version assets/manifest.json)
+          tag=${GITHUB_REF_NAME#v}
+          # OpenDeck decides whether to replace an installed plugin by the version in its manifest, so a release whose
+          # tag says something else is a release nobody would be offered.
+          if [ "$manifest" != "$tag" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the manifest version $manifest"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: com.zorntaov.virtualdeck.sdPlugin.zip
+          path: com.zorntaov.virtualdeck.sdPlugin.zip
+          compression-level: 0
+
+      - name: publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip=com.zorntaov.virtualdeck.sdPlugin.zip
+          notes=$(cat <<'NOTES'
+          Download `com.zorntaov.virtualdeck.sdPlugin.zip` and give it to OpenDeck under **Plugins**, with the button
+          for installing a plugin from a file. It holds the applet built for Windows, macOS (Intel and Apple silicon)
+          and Linux (x86_64 and arm64); OpenDeck picks the one for the machine it is running on.
+
+          On macOS the applet is not signed by a developer Apple knows of, so the first run may have to be allowed
+          under **System Settings > Privacy & Security**.
+          NOTES
+          )
+
+          # Re-running a release that already exists replaces its package rather than failing.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$zip" --title "Virtual Deck ${GITHUB_REF_NAME#v}" --notes "$notes" --generate-notes
+          fi
