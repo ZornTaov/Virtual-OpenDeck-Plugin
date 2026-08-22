@@ -382,7 +382,9 @@ pub struct HitRect {
 	pub y: i32,
 	pub width: i32,
 	pub height: i32,
-	/// Corner radius, so that the corners of round keys are not caught by the window either.
+	/// Corner radius, so that the corners of round keys are not caught by the window either. Only Windows can round
+	/// the corners of a shape; elsewhere a key catches the cursor in its corners as well.
+	#[cfg_attr(not(windows), allow(dead_code))]
 	pub radius: i32,
 }
 
