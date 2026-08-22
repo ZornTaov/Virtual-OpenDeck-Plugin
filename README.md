@@ -61,6 +61,15 @@ The settings window is also what the gear beside this plugin in OpenDeck's plugi
 because the manifest declares `HasSettingsInterface`, and OpenDeck then sends the plugin a `showSettingsInterface`
 event when it is pressed.
 
+## Installing
+
+Every tagged version is packaged by CI into `com.zorntaov.virtualdeck.sdPlugin.zip` on the
+[releases page](https://github.com/ZornTaov/Virtual-OpenDeck-Plugin/releases), holding the applet built for Windows,
+macOS (Intel and Apple silicon) and Linux (x86_64 and arm64). Give that zip to OpenDeck under **Plugins**, with the
+button for installing a plugin from a file, and it picks the binary for the machine it is running on.
+
+Building it is only necessary to change it.
+
 ## Building
 
 The plugin builds like OpenDeck's starter pack, into a folder OpenDeck can load:
@@ -71,7 +80,13 @@ deno run -A build.ts <output directory> <target triple>
 
 That folder is the plugin as OpenDeck wants it: the manifest and icons beside a folder per target triple holding the
 binary. Installing it means putting that folder, named `com.zorntaov.virtualdeck.sdPlugin`, in the `plugins` directory
-of OpenDeck's configuration, or handing a zip of it to OpenDeck's plugin installer.
+of OpenDeck's configuration, or handing a zip of it to OpenDeck's plugin installer. Building it needs Rust and Deno,
+and on Linux the development packages a webview needs, which
+[`.github/workflows/build.yml`](.github/workflows/build.yml) lists.
+
+Only one target can be built per machine, so the package holding all of them is assembled by CI: tagging a commit
+`v<the manifest version>` builds every target, merges them into one plugin folder, and attaches the zip of it to the
+release for that tag.
 
 The applet is a Tauri application, so its frontend (`ui/`) is embedded into the binary at compile time and the usual
 webview runtime for the platform is required: WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS.
