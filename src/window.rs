@@ -92,15 +92,32 @@ pub async fn hide_and_settle(app: &AppHandle) {
 	if let Err(error) = hide_deck(app) {
 		log::warn!("Failed to put the deck window away: {error}");
 	}
+	// Putting the window away is enough to move the focus on where a window holds it, but not on macOS, where the
+	// application stays active with no windows to show for it.
+	restore_focus(app);
 	settle(app).await;
 }
 
-/// Whether the deck window currently holds the focus. It only does so after its menu has been opened, or in one shot
-/// mode; simply pressing its keys never gives it the focus.
+/// Whether typing would currently reach the applet rather than whatever the user is working in. The deck only takes the
+/// focus after its menu has been opened, or in one shot mode; simply pressing its keys never gives it the focus.
 pub fn holds_focus(app: &AppHandle) -> bool {
-	app.get_webview_window(DECK)
+	if app
+		.get_webview_window(DECK)
 		.and_then(|window| window.is_focused().ok())
 		.unwrap_or(false)
+	{
+		return true;
+	}
+
+	// macOS activates an application when a window of it is clicked, whatever that window can do with the keyboard, and
+	// simulated input goes to the active application. The deck window never becomes the key window there, so asking it
+	// is not enough.
+	#[cfg(target_os = "macos")]
+	{
+		return app_is_active(app);
+	}
+	#[cfg(not(target_os = "macos"))]
+	false
 }
 
 /// Let the deck window take the focus, for the menu and its keyboard shortcuts. What held the focus is remembered so
@@ -131,19 +148,17 @@ pub async fn yield_focus(app: &AppHandle) {
 /// loop, and the system moves the focus afterwards, so the window is watched rather than the call being assumed to have
 /// taken effect by the time it returns.
 async fn settle(app: &AppHandle) {
-	const POLL: Duration = Duration::from_millis(10);
+	const POLL: Duration = Duration::from_millis(20);
 	const GIVE_UP: Duration = Duration::from_millis(500);
 	/// The window that receives the focus is not necessarily ready for input the instant it receives it.
 	const SETTLE: Duration = Duration::from_millis(40);
 
-	if let Some(window) = app.get_webview_window(DECK) {
-		let mut waited = Duration::ZERO;
-		while waited < GIVE_UP {
-			tokio::time::sleep(POLL).await;
-			waited += POLL;
-			if !window.is_focused().unwrap_or(false) {
-				break;
-			}
+	let mut waited = Duration::ZERO;
+	while waited < GIVE_UP {
+		tokio::time::sleep(POLL).await;
+		waited += POLL;
+		if !holds_focus(app) {
+			break;
 		}
 	}
 
@@ -307,16 +322,63 @@ fn restore_focus(app: &AppHandle) {
 	unsafe { SetForegroundWindow(window as _) };
 }
 
-/// Handing the focus back is Windows only; elsewhere an unfocusable window is expected to be enough, and where it is
-/// not, a press waits for the focus to move on its own before giving up on it.
 #[cfg(not(windows))]
 fn watch_focus(_app: &AppHandle) {}
 #[cfg(not(windows))]
 fn remember_focus(_app: &AppHandle) {}
-#[cfg(not(windows))]
+
+/// Run something on the main thread and wait for what it returns, which AppKit needs and Tauri does not offer.
+#[cfg(target_os = "macos")]
+fn on_main_thread_for<T: Send + 'static>(
+	app: &AppHandle,
+	task: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+	let (sender, receiver) = std::sync::mpsc::channel();
+	app.run_on_main_thread(move || {
+		let _ = sender.send(task());
+	})
+	.ok()?;
+	receiver.recv_timeout(Duration::from_millis(250)).ok()
+}
+
+/// Whether the applet is the active application, which is where macOS sends simulated input.
+#[cfg(target_os = "macos")]
+fn app_is_active(app: &AppHandle) -> bool {
+	on_main_thread_for(app, || {
+		// SAFETY: NSApplication is only touched from the main thread, which is where this runs.
+		unsafe {
+			let shared: *mut objc2::runtime::AnyObject =
+				objc2::msg_send![objc2::class!(NSApplication), sharedApplication];
+			objc2::msg_send![shared, isActive]
+		}
+	})
+	.unwrap_or(false)
+}
+
+/// Give up being the active application, which hands that to whichever application was active before. There is no
+/// choosing which one, as there is on Windows, but the deck is never where typing should go, so anywhere else will do.
+#[cfg(target_os = "macos")]
+fn restore_focus(app: &AppHandle) {
+	on_main_thread_for(app, || {
+		// SAFETY: as above, this runs on the main thread.
+		unsafe {
+			let shared: *mut objc2::runtime::AnyObject =
+				objc2::msg_send![objc2::class!(NSApplication), sharedApplication];
+			let _: () = objc2::msg_send![shared, deactivate];
+		}
+	});
+}
+
+/// Nothing on Linux can hand the focus to another window, so a press there waits for the focus to move on its own
+/// before giving up on it. An unfocusable window means it rarely has to.
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn restore_focus(_app: &AppHandle) {}
 
 /// A rectangle of the deck window, in physical pixels relative to the top left of the window, that should catch mouse input.
+///
+/// Only Windows can shape a window like this, but the page sends the rectangles whatever the platform, so the type is
+/// read nowhere else.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Copy, serde::Deserialize)]
 pub struct HitRect {
 	pub x: i32,

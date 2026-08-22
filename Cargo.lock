@@ -2160,6 +2160,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "log",
+ "objc2",
  "serde",
  "serde_json",
  "simplelog",

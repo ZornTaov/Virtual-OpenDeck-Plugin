@@ -18,6 +18,9 @@ pub struct State {
 	pub registered: Mutex<bool>,
 	/// Whether the deck window should hide itself again as soon as a key or Escape is pressed.
 	pub one_shot: Mutex<bool>,
-	/// The window that held the focus before the deck window took it, so that it can be given back.
+	/// The window that held the focus before the deck window took it, so that it can be given back. Only Windows can
+	/// hand the focus to a particular window; macOS gives up being the active application instead, and needs nothing
+	/// remembered to do it.
+	#[cfg(windows)]
 	pub previous_focus: Mutex<Option<isize>>,
 }

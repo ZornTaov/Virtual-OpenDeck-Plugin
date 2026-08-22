@@ -11,13 +11,20 @@ tauri-build = { version = "2.5", features = [] }
 [dependencies]
 futures-util = "0.3"
 tokio-tungstenite = "0.28"
-tauri = { version = "2.10", features = [] }
+# A transparent window uses private APIs on macOS, which Tauri keeps behind a feature; it does nothing on the other
+# platforms, and has to be enabled on all of them because the build checks it against `macOSPrivateApi` in the config.
+# The plugin is not distributed through the App Store, which is where using those APIs would matter.
+tauri = { version = "2.10", features = ["macos-private-api"] }
 tauri-plugin-global-shortcut = "2.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.48", features = ["full"] }
 log = "0.4"
 simplelog = "0.12"
+
+# Asking AppKit whether the applet is the active application, and telling it to stop being it.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
