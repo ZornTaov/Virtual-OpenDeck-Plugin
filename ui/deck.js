@@ -197,13 +197,20 @@ async function place() {
 			if (await windows.monitorFromPoint(x, y)) return await deck.setPosition(new windows.PhysicalPosition(x, y));
 		}
 
-		const cursor = await windows.cursorPosition();
-		const cursorMonitor = await windows.monitorFromPoint(cursor.x, cursor.y);
+		// Not every window system tells a window where the cursor is; Wayland does not, and asking there fails rather
+		// than answering, so the deck goes to the middle of the monitor it is on instead of onto the cursor.
+		const cursor = await windows.cursorPosition().catch(() => null);
+		const cursorMonitor = cursor ? await windows.monitorFromPoint(cursor.x, cursor.y) : null;
 		const monitor = cursorMonitor ?? (await windows.currentMonitor());
 		const size = await deck.innerSize();
 
-		// Not every window system reports a usable cursor position (Wayland does not); centre on the monitor when it is unusable.
-		const anchor = cursorMonitor || !monitor ? cursor : { x: monitor.position.x + monitor.size.width / 2, y: monitor.position.y + monitor.size.height / 2 };
+		const anchor = cursorMonitor
+			? cursor
+			: monitor
+				? { x: monitor.position.x + monitor.size.width / 2, y: monitor.position.y + monitor.size.height / 2 }
+				: cursor;
+		// With neither a cursor nor a monitor to go by there is nowhere to put the window but where it already is.
+		if (!anchor) return;
 
 		// The window is padded out to fit the menu, so the grid is centred rather than the window.
 		const bounds = gridSize();

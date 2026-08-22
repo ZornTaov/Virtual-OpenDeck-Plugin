@@ -89,10 +89,26 @@ recognise.
 
 ## Platform notes
 
-- Window shaping is Windows only; elsewhere the window falls back to ignoring the cursor as a whole, which needs a
-  cursor position from the window system. Wayland does not report one, so there the window stays solid and clicks do
-  not pass through it.
-- Global shortcuts are unavailable on Wayland, and transparency on Linux needs a running compositor.
-- Handing the focus back to the window that had it is Windows only. Elsewhere a press waits up to half a second for the
-  focus to move on its own, which only matters after the handle's menu has been used, since nothing else about the deck
-  takes the focus in the first place.
+Every platform OpenDeck runs on runs this, and what differs between them is what each lets a window do.
+
+**Windows.** The keys, the handle and the menu become the window's input region, corners and all, so the system itself
+decides what the window receives. The window is unfocusable, and when it has taken the focus for its menu it hands it
+back to exactly the window that had it before.
+
+**Linux.** The keys become the window's input shape, which GTK applies on X11 and Wayland alike. A shape is made of
+rectangles, so the corners of round keys catch the cursor where they would not on Windows; everything between the keys,
+which is what matters, still belongs to whatever is behind the window. Nothing can hand the focus to a particular
+window, so after the menu has been used the next press waits for the focus to move on its own, up to half a second.
+Transparency needs a running compositor. Wayland has no way for a window to ask to be kept on top, to be given a global
+shortcut, or to be told where the cursor is, so none of those work in a Wayland session: the deck sits in the normal
+stacking order, its shortcuts do nothing, and it opens in the middle of the monitor rather than under the cursor.
+
+**macOS.** Nothing can shape what a window receives, so the window ignores the cursor as a whole whenever the cursor is
+over its transparent parts, which is what the deck falls back to there. Transparency uses private APIs kept behind
+Tauri's `macos-private-api` feature; that rules out the App Store, which is no loss for a plugin. macOS also makes an
+application active when a window of it is clicked, whatever that window can do with the keyboard, and simulated input
+goes to the active application, so the applet gives up being active rather than handing the focus to a window.
+
+Only Windows has been used by hand. Every commit is built for all five targets the manifest declares — see
+[`.github/workflows/build.yml`](.github/workflows/build.yml) — and the differences above are handled where they are
+known, but nobody has yet sat in front of this deck on a Mac or a Linux desktop.
