@@ -534,5 +534,14 @@ deck.onFocusChanged(({ payload }) => {
 	await refreshGeometry();
 	buildGrid();
 	measureMenu();
-	await reveal(oneShot);
+
+	// OpenDeck starts this applet whenever it starts itself, which is nobody asking to see a deck, so the window goes
+	// to the taskbar rather than on top of whatever is being done. It is sized first, so that restoring it from there
+	// shows a deck rather than an empty window.
+	if (snapshot.start_minimized) {
+		await resize();
+		await invoke("start_minimized");
+	} else {
+		await reveal(oneShot);
+	}
 })();

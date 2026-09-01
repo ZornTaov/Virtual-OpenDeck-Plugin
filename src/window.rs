@@ -44,6 +44,8 @@ pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 /// applet was closed earlier, which is how OpenDeck's plugin settings button brings it back.
 pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
 	*app.state::<State>().one_shot.lock().unwrap() = one_shot;
+	// A page that loads after this asked for the deck shows it, rather than starting minimized as it does at startup.
+	*app.state::<State>().asked_for.lock().unwrap() = true;
 
 	if app.get_webview_window(DECK).is_none() {
 		create_deck(app)?;
@@ -68,6 +70,62 @@ pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
 		let _ = window.emit("shown", one_shot);
 		Ok(())
 	})
+}
+
+/// Bring the deck window up minimized, which is how the applet starts. OpenDeck launches it whenever it starts itself,
+/// so the deck is not something the user asked to see; it waits on the taskbar instead, where they can find it whether
+/// or not a global shortcut is configured.
+pub fn start_minimized(app: &AppHandle) -> Result<(), tauri::Error> {
+	on_main_thread(app, |app| {
+		let Some(window) = app.get_webview_window(DECK) else {
+			return Ok(());
+		};
+		// Once the window is up there is nothing to do, and doing it again would take the size it should return to from
+		// a window that is currently minimized, leaving it with no size to go back to.
+		if window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+			return Ok(());
+		}
+		show_minimized(&window)
+	})
+}
+
+#[cfg(windows)]
+fn show_minimized(window: &tauri::WebviewWindow) -> Result<(), tauri::Error> {
+	use windows_sys::Win32::Foundation::RECT;
+	use windows_sys::Win32::UI::WindowsAndMessaging::{
+		GetWindowRect, SW_SHOWMINNOACTIVE, SetWindowPlacement, WINDOWPLACEMENT,
+	};
+
+	let hwnd = window.hwnd()?.0 as _;
+
+	// SAFETY: the handle belongs to a window that is alive for the duration of these calls, which are made on the main
+	// thread, and both structures are owned here and given their own size. Whether the window reports itself minimized
+	// or visible afterwards is asked of the system rather than of a state kept alongside it, so nothing is left
+	// disagreeing about the window.
+	unsafe {
+		let mut rect: RECT = std::mem::zeroed();
+		if GetWindowRect(hwnd, &mut rect) == 0 {
+			return Ok(());
+		}
+
+		// Where a window goes when it is restored is remembered from the last time it was shown, and this one has never
+		// been shown, so restoring it from the taskbar would give a window of the size Windows invents for one that has
+		// no size to go back to. Saying where it belongs and that it is minimized in the same breath avoids both that
+		// and the flash of showing it only to minimize it again.
+		let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
+		placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+		placement.showCmd = SW_SHOWMINNOACTIVE as u32;
+		placement.rcNormalPosition = rect;
+		SetWindowPlacement(hwnd, &placement);
+	}
+
+	Ok(())
+}
+
+#[cfg(not(windows))]
+fn show_minimized(window: &tauri::WebviewWindow) -> Result<(), tauri::Error> {
+	window.show()?;
+	window.minimize()
 }
 
 /// Put the deck window away. It is minimized rather than hidden so that it can always be brought back from the taskbar,

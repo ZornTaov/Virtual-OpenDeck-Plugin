@@ -34,6 +34,9 @@ action that simulates input sends it to the window that is actually in front. Th
 it is used with the keyboard as well as the mouse: opening it takes the focus, and the next key press hands it back
 before OpenDeck is told about the press.
 
+OpenDeck starts the applet whenever it starts itself, so the deck begins minimized rather than on top of whatever is
+being done; it waits on the taskbar until a shortcut, the gear, or the taskbar itself brings it up.
+
 Closing the window minimizes it rather than quitting, so it can be brought back from the taskbar. **Exit** in the menu
 closes the applet: its windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running so
 that it can be opened again.

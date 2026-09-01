@@ -11,7 +11,7 @@ use state::{APP, State};
 
 use std::collections::HashMap;
 
-use tauri::WindowEvent;
+use tauri::{Manager, WindowEvent};
 
 #[derive(serde::Serialize)]
 struct Snapshot {
@@ -19,6 +19,8 @@ struct Snapshot {
 	images: HashMap<String, String>,
 	one_shot: bool,
 	hit_region_supported: bool,
+	/// Whether the deck should arrive minimized rather than showing itself, which it does when nothing has asked for it.
+	start_minimized: bool,
 }
 
 /// Everything the deck window needs to draw itself.
@@ -29,6 +31,7 @@ fn get_snapshot(state: tauri::State<State>) -> Snapshot {
 		images: state.images.lock().unwrap().clone(),
 		one_shot: *state.one_shot.lock().unwrap(),
 		hit_region_supported: window::hit_region_supported(),
+		start_minimized: !*state.asked_for.lock().unwrap(),
 	}
 }
 
@@ -120,6 +123,14 @@ fn minimize_deck(app: tauri::AppHandle) {
 	let _ = window::hide_deck(&app);
 }
 
+/// Bring the window up minimized once the page has sized it, so that it is ready to be restored.
+#[tauri::command]
+fn start_minimized(app: tauri::AppHandle) {
+	if let Err(error) = window::start_minimized(&app) {
+		log::error!("Failed to start the deck window minimized: {error}");
+	}
+}
+
 #[tauri::command]
 async fn open_settings(app: tauri::AppHandle) {
 	if let Err(error) = window::open_settings(&app) {
@@ -171,6 +182,7 @@ fn main() {
 			set_hit_region,
 			log,
 			minimize_deck,
+			start_minimized,
 			open_settings,
 			exit_applet,
 		])
@@ -188,11 +200,14 @@ fn main() {
 			APP.set(handle.clone()).ok();
 
 			window::create_deck(&handle)?;
-			// The deck window shows itself once it has sized and placed its grid; this is only a backstop for a page that never gets that far.
+			// The deck window puts itself on the taskbar once it has sized its grid; this is only a backstop for a page
+			// that never gets that far, so that there is still something to restore.
 			let backstop = handle.clone();
 			tauri::async_runtime::spawn(async move {
 				tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-				let _ = window::show_deck(&backstop, false);
+				if !*backstop.state::<State>().asked_for.lock().unwrap() {
+					let _ = window::start_minimized(&backstop);
+				}
 			});
 
 			let args: Vec<String> = std::env::args().collect();

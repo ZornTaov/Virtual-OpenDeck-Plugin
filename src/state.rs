@@ -18,6 +18,9 @@ pub struct State {
 	pub registered: Mutex<bool>,
 	/// Whether the deck window should hide itself again as soon as a key or Escape is pressed.
 	pub one_shot: Mutex<bool>,
+	/// Whether anything has asked for the deck to be shown. OpenDeck starts this applet when it starts, rather than
+	/// anybody asking for it, so the deck waits on the taskbar until it is wanted.
+	pub asked_for: Mutex<bool>,
 	/// The window that held the focus before the deck window took it, so that it can be given back. Only Windows can
 	/// hand the focus to a particular window; macOS gives up being the active application instead, and needs nothing
 	/// remembered to do it.
