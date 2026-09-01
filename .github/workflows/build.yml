@@ -9,23 +9,42 @@ on:
   workflow_dispatch:
 
 jobs:
+  targets:
+    name: targets
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          PACKAGING: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          targets='[
+            {"runner":"windows-latest","target":"x86_64-pc-windows-msvc"},
+            {"runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},
+            {"runner":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu"},
+            {"runner":"macos-latest","target":"x86_64-apple-darwin"},
+            {"runner":"macos-latest","target":"aarch64-apple-darwin"}
+          ]'
+
+          # Only a Mac can build for macOS, since a macOS binary links against frameworks that come with the platform's
+          # own SDK, and Apple licenses that SDK for Apple hardware. Its runners are also the ones charged for at ten
+          # times the rate, so they are asked for only when a release is being packaged and their binaries are needed.
+          if [ "$PACKAGING" != "true" ]; then
+            targets=$(jq -c 'map(select(.runner | startswith("macos") | not))' <<< "$targets")
+          fi
+
+          echo "matrix=$(jq -c '{include: .}' <<< "$targets")" >> "$GITHUB_OUTPUT"
+          echo "building for $(jq -r 'map(.target) | join(", ")' <<< "$targets")"
+
   build:
     name: ${{ matrix.target }}
+    needs: targets
     strategy:
       # Every target is worth knowing about, so one failing does not cancel the rest.
       fail-fast: false
-      matrix:
-        include:
-          - runner: windows-latest
-            target: x86_64-pc-windows-msvc
-          - runner: macos-latest
-            target: aarch64-apple-darwin
-          - runner: macos-latest
-            target: x86_64-apple-darwin
-          - runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
