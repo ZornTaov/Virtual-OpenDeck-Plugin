@@ -41,7 +41,7 @@ brings it up.
 
 Closing the window hides it rather than quitting. **Exit** in the handle's menu or the tray menu closes the applet: its
 windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running, with its tray icon, so that
-it can be opened again.
+it can be opened again. The plugin quits on its own when OpenDeck does, or when the computer shuts down or signs out.
 
 To open it again, click the tray icon, press the gear beside Virtual Deck in OpenDeck's plugin manager, or use the
 shortcut that shows the deck. The gear opens the applet if it is closed and then shows the settings window.

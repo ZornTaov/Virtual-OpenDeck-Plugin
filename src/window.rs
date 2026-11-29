@@ -26,7 +26,7 @@ pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 	}
 
 	*app.state::<State>().page_ready.lock().unwrap() = false;
-	WebviewWindowBuilder::new(app, DECK, WebviewUrl::App("deck.html".into()))
+	let window = WebviewWindowBuilder::new(app, DECK, WebviewUrl::App("deck.html".into()))
 		.title("Virtual Deck")
 		.inner_size(600.0, 400.0)
 		.decorations(false)
@@ -40,9 +40,70 @@ pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 		.disable_drag_drop_handler()
 		.build()?;
 
+	watch_session_end(&window);
 	watch_focus(app);
 	Ok(())
 }
+
+/// Quit as soon as Windows says the session is ending.
+///
+/// Tauri only notices the end of a session on a hidden window of its own, and with the deck window open that was not
+/// enough: Windows held the shutdown up waiting for the applet until it was closed by hand. The deck window now answers
+/// for itself and ends the process once the session is over, which is what Windows would do to it anyway, only sooner.
+/// There is nothing to save first, since the configuration is written to OpenDeck whenever it changes. The virtual device
+/// is taken away from OpenDeck when Windows first asks, before OpenDeck hears the session is ending; see
+/// [`crate::bridge::deregister_before_session_end`].
+#[cfg(windows)]
+fn watch_session_end(window: &tauri::WebviewWindow) {
+	use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+	use windows_sys::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION};
+
+	unsafe extern "system" fn procedure(
+		hwnd: HWND,
+		message: u32,
+		wparam: WPARAM,
+		lparam: LPARAM,
+		_id: usize,
+		_data: usize,
+	) -> LRESULT {
+		match message {
+			// Nothing here is worth keeping the session alive for, but OpenDeck has to be rid of the device first.
+			WM_QUERYENDSESSION => {
+				crate::bridge::deregister_before_session_end();
+				1
+			}
+			WM_ENDSESSION if wparam != 0 => {
+				log::info!("The session is ending; quitting");
+				std::process::exit(0)
+			}
+			// A false `wparam` means the shutdown was cancelled, and the applet carries on with its device back.
+			WM_ENDSESSION => {
+				if let Some(app) = crate::state::APP.get() {
+					let app = app.clone();
+					tauri::async_runtime::spawn(async move { crate::bridge::ensure_registered(&app).await });
+				}
+				0
+			}
+			// SAFETY: the arguments are the ones this window was sent, passed on unchanged.
+			_ => unsafe { DefSubclassProc(hwnd, message, wparam, lparam) },
+		}
+	}
+
+	// A window can only be subclassed from the thread that owns it, and the deck is sometimes built from elsewhere.
+	let window = window.clone();
+	let _ = window.clone().run_on_main_thread(move || {
+		let Ok(handle) = window.hwnd() else { return };
+		// SAFETY: this runs on the thread that owns the window, which is alive; the system removes the subclass along
+		// with the window.
+		if unsafe { SetWindowSubclass(handle.0 as _, Some(procedure), 1, 0) } == 0 {
+			log::warn!("Failed to watch for the end of the session");
+		}
+	});
+}
+
+#[cfg(not(windows))]
+fn watch_session_end(_window: &tauri::WebviewWindow) {}
 
 /// Show the deck window, optionally hiding it again as soon as a key or Escape is pressed. The window is built if the
 /// applet was closed earlier, which is how OpenDeck's plugin settings button brings it back.

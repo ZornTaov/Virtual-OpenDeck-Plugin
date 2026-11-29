@@ -14,7 +14,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tauri::{Emitter, Manager};
 use tokio::net::TcpStream;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -27,6 +27,8 @@ type Sink = futures_util::stream::SplitSink<WebSocketStream<MaybeTlsStream<TcpSt
 
 static SOCKET: Mutex<Option<Sink>> = Mutex::const_new(None);
 static UUID: OnceLock<String> = OnceLock::new();
+/// Woken when OpenDeck reports that the virtual device is gone, which is how a deregistration is known to be finished.
+static DISCONNECTED: Notify = Notify::const_new();
 
 /// A key or encoder of the virtual device.
 pub fn slot_key(controller: &str, position: u8) -> String {
@@ -122,6 +124,33 @@ pub async fn shutdown() {
 	send(json!({ "event": "deregisterDevice", "payload": DEVICE_ID })).await;
 }
 
+/// Take the virtual device away from OpenDeck before the session ends, waiting up to a second for OpenDeck to finish.
+///
+/// OpenDeck up to 2.14.3 can hang in its exit cleanup when it is told the session is over, which held the shutdown up
+/// with OpenDeck "not responding": the cleanup runs on its main thread, outside tokio's scheduler, and once it has used up
+/// tokio's cooperative budget nothing it waits for completes (fixed by nekename/OpenDeck#531). Deregistering a device is
+/// a large share of that work, so with the device already gone the cleanup usually finishes, though not always. This
+/// blocks, since Windows takes the answer to `WM_QUERYENDSESSION` as the go-ahead to tell OpenDeck the session is ending.
+pub fn deregister_before_session_end() {
+	let Some(app) = APP.get() else { return };
+	if !*app.state::<State>().registered.lock().unwrap() {
+		return;
+	}
+
+	tauri::async_runtime::block_on(async {
+		// Created before the request is sent, so that a reply arriving straight away is not missed.
+		let disconnected = DISCONNECTED.notified();
+		let deregistered = async {
+			shutdown().await;
+			disconnected.await;
+		};
+		match tokio::time::timeout(std::time::Duration::from_secs(1), deregistered).await {
+			Ok(()) => log::info!("The session is ending; the virtual device was taken away from OpenDeck"),
+			Err(_) => log::warn!("OpenDeck did not confirm the virtual device was gone before the session ended"),
+		}
+	});
+}
+
 /// Register the virtual device again after the applet was closed and then opened once more.
 pub async fn ensure_registered(app: &tauri::AppHandle) {
 	let state = app.state::<State>();
@@ -189,6 +218,14 @@ async fn handle(event: Value) {
 			}
 		}
 
+		// Sent to every plugin for every device; only this plugin's own device is waited for. Only futures already waiting
+		// are woken, so the disconnection that precedes every registration is not taken for a later one.
+		"deviceDidDisconnect" => {
+			if event.get("device").and_then(Value::as_str) == Some(DEVICE_ID) {
+				DISCONNECTED.notify_waiters();
+			}
+		}
+
 		// The gear beside this plugin in OpenDeck's plugin manager: bring the deck back and show its settings.
 		"showSettingsInterface" => {
 			let _ = crate::window::show_deck(app, false);
@@ -242,5 +279,10 @@ pub async fn run(args: Vec<String>) {
 		}
 	}
 
-	log::warn!("Disconnected from OpenDeck");
+	// OpenDeck closes the connection when it quits, at the end of a session among other times, and starts the plugin
+	// again the next time it runs, so there is nothing left to stay open for.
+	log::warn!("Disconnected from OpenDeck; quitting");
+	if let Some(app) = APP.get() {
+		app.exit(0);
+	}
 }

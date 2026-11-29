@@ -2,7 +2,7 @@
 	"Name": "Virtual Deck",
 	"Description": "An on-screen deck that mirrors a virtual device, always on top of other windows",
 	"Author": "ZornTaov",
-	"Version": "0.1.5",
+	"Version": "0.1.6",
 	"CodePaths": {
 		"x86_64-pc-windows-msvc": "x86_64-pc-windows-msvc/bin/opendeck-virtualdeck.exe",
 		"x86_64-apple-darwin": "x86_64-apple-darwin/bin/opendeck-virtualdeck",
