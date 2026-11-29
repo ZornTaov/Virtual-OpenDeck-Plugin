@@ -18,11 +18,14 @@ pub const SETTINGS: &str = "settings";
 /// leave the focus where it is, or an action that simulates input would send it to the deck instead of to whatever the
 /// user is working in. The window takes the focus only for the things that need a keyboard, and gives it back when the
 /// next key is pressed.
+///
+/// It never appears on the taskbar: it is put away by hiding it, and brought back with a shortcut or the tray icon.
 pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 	if app.get_webview_window(DECK).is_some() {
 		return Ok(());
 	}
 
+	*app.state::<State>().page_ready.lock().unwrap() = false;
 	WebviewWindowBuilder::new(app, DECK, WebviewUrl::App("deck.html".into()))
 		.title("Virtual Deck")
 		.inner_size(600.0, 400.0)
@@ -31,6 +34,7 @@ pub fn create_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 		.always_on_top(true)
 		.focusable(false)
 		.visible(false)
+		.skip_taskbar(true)
 		.shadow(false)
 		.resizable(false)
 		.disable_drag_drop_handler()
@@ -55,13 +59,17 @@ pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
 		return Ok(());
 	}
 
+	// A page still loading reveals itself once it has laid out its grid, having seen `asked_for` above.
+	if !*app.state::<State>().page_ready.lock().unwrap() {
+		return Ok(());
+	}
+
 	on_main_thread(app, move |app| {
 		let Some(window) = app.get_webview_window(DECK) else {
 			return Ok(());
 		};
 		// One shot mode is dismissed with Escape, so it is the one mode that needs the keyboard.
 		window.set_focusable(one_shot)?;
-		window.unminimize()?;
 		window.show()?;
 		if one_shot {
 			window.set_focus()?;
@@ -72,71 +80,15 @@ pub fn show_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> {
 	})
 }
 
-/// Bring the deck window up minimized, which is how the applet starts. OpenDeck launches it whenever it starts itself,
-/// so the deck is not something the user asked to see; it waits on the taskbar instead, where they can find it whether
-/// or not a global shortcut is configured.
-pub fn start_minimized(app: &AppHandle) -> Result<(), tauri::Error> {
-	on_main_thread(app, |app| {
-		let Some(window) = app.get_webview_window(DECK) else {
-			return Ok(());
-		};
-		// Once the window is up there is nothing to do, and doing it again would take the size it should return to from
-		// a window that is currently minimized, leaving it with no size to go back to.
-		if window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
-			return Ok(());
-		}
-		show_minimized(&window)
-	})
-}
-
-#[cfg(windows)]
-fn show_minimized(window: &tauri::WebviewWindow) -> Result<(), tauri::Error> {
-	use windows_sys::Win32::Foundation::RECT;
-	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		GetWindowRect, SW_SHOWMINNOACTIVE, SetWindowPlacement, WINDOWPLACEMENT,
-	};
-
-	let hwnd = window.hwnd()?.0 as _;
-
-	// SAFETY: the handle belongs to a window that is alive for the duration of these calls, which are made on the main
-	// thread, and both structures are owned here and given their own size. Whether the window reports itself minimized
-	// or visible afterwards is asked of the system rather than of a state kept alongside it, so nothing is left
-	// disagreeing about the window.
-	unsafe {
-		let mut rect: RECT = std::mem::zeroed();
-		if GetWindowRect(hwnd, &mut rect) == 0 {
-			return Ok(());
-		}
-
-		// Where a window goes when it is restored is remembered from the last time it was shown, and this one has never
-		// been shown, so restoring it from the taskbar would give a window of the size Windows invents for one that has
-		// no size to go back to. Saying where it belongs and that it is minimized in the same breath avoids both that
-		// and the flash of showing it only to minimize it again.
-		let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
-		placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
-		placement.showCmd = SW_SHOWMINNOACTIVE as u32;
-		placement.rcNormalPosition = rect;
-		SetWindowPlacement(hwnd, &placement);
-	}
-
-	Ok(())
-}
-
-#[cfg(not(windows))]
-fn show_minimized(window: &tauri::WebviewWindow) -> Result<(), tauri::Error> {
-	window.show()?;
-	window.minimize()
-}
-
-/// Put the deck window away. It is minimized rather than hidden so that it can always be brought back from the taskbar,
-/// even when no global shortcut is configured.
+/// Put the deck window away. It is hidden rather than minimized, so it leaves nothing on the taskbar; the tray icon and
+/// the global shortcuts bring it back.
 pub fn hide_deck(app: &AppHandle) -> Result<(), tauri::Error> {
 	*app.state::<State>().one_shot.lock().unwrap() = false;
 
 	on_main_thread(app, |app| match app.get_webview_window(DECK) {
 		Some(window) => {
 			window.set_focusable(false)?;
-			window.minimize()
+			window.hide()
 		}
 		None => Ok(()),
 	})
@@ -226,11 +178,68 @@ pub fn toggle_deck(app: &AppHandle, one_shot: bool) -> Result<(), tauri::Error> 
 		return show_deck(app, one_shot);
 	};
 
-	let away = window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false);
-	match away {
-		true => show_deck(app, one_shot),
-		false => hide_deck(app),
+	match window.is_visible().unwrap_or(false) {
+		false => show_deck(app, one_shot),
+		true => hide_deck(app),
 	}
+}
+
+/// Put the applet's icon in the system tray, which is where the deck is found when no global shortcut is configured.
+/// A left click shows or hides the deck; the menu also opens the settings and closes the applet.
+///
+/// Some Linux desktops never report clicks on a tray icon, only show its menu, which is why the menu can show the deck too.
+pub fn create_tray(app: &AppHandle) -> Result<(), tauri::Error> {
+	use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+	use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+	let menu = Menu::with_items(
+		app,
+		&[
+			&MenuItem::with_id(app, "show", "Show Deck", true, None::<&str>)?,
+			&MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?,
+			&PredefinedMenuItem::separator(app)?,
+			&MenuItem::with_id(app, "exit", "Exit Virtual Deck", true, None::<&str>)?,
+		],
+	)?;
+
+	let mut tray = TrayIconBuilder::with_id("tray")
+		.tooltip("Virtual Deck")
+		.menu(&menu)
+		.show_menu_on_left_click(false)
+		.on_menu_event(|app, event| {
+			let result = match event.id().as_ref() {
+				"show" => show_deck(app, false),
+				"settings" => open_settings(app),
+				"exit" => {
+					let app = app.clone();
+					tauri::async_runtime::spawn(async move {
+						crate::bridge::shutdown().await;
+						close_applet(&app);
+					});
+					Ok(())
+				}
+				_ => Ok(()),
+			};
+			if let Err(error) = result {
+				log::warn!("Failed to handle the tray menu: {error}");
+			}
+		})
+		.on_tray_icon_event(|tray, event| {
+			if let TrayIconEvent::Click {
+				button: MouseButton::Left,
+				button_state: MouseButtonState::Up,
+				..
+			} = event && let Err(error) = toggle_deck(tray.app_handle(), false)
+			{
+				log::warn!("Failed to toggle the deck from the tray: {error}");
+			}
+		});
+	if let Some(icon) = app.default_window_icon() {
+		tray = tray.icon(icon.clone());
+	}
+	tray.build(app)?;
+
+	Ok(())
 }
 
 /// Open the settings window, or focus it if it is already open.
@@ -260,8 +269,9 @@ pub fn open_settings(app: &AppHandle) -> Result<(), tauri::Error> {
 }
 
 /// Close the applet: its windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running so
-/// that the gear beside it in OpenDeck's plugin manager, or a global shortcut, can bring it back.
+/// that the tray icon, the gear beside it in OpenDeck's plugin manager, or a global shortcut can bring it back.
 pub fn close_applet(app: &AppHandle) {
+	*app.state::<State>().page_ready.lock().unwrap() = false;
 	for (_, window) in app.webview_windows() {
 		let _ = window.destroy();
 	}

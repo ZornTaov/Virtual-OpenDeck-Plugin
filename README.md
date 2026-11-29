@@ -34,15 +34,17 @@ action that simulates input sends it to the window that is actually in front. Th
 it is used with the keyboard as well as the mouse: opening it takes the focus, and the next key press hands it back
 before OpenDeck is told about the press.
 
-OpenDeck starts the applet whenever it starts itself, so the deck begins minimized rather than on top of whatever is
-being done; it waits on the taskbar until a shortcut, the gear, or the taskbar itself brings it up.
+The deck never appears on the taskbar. It lives in the system tray (the menu bar on macOS): clicking the tray icon shows
+or hides the deck, and its menu also opens the settings or exits. OpenDeck starts the applet whenever it starts itself,
+so the deck begins hidden rather than on top of whatever is being done, until a shortcut, the gear, or the tray icon
+brings it up.
 
-Closing the window minimizes it rather than quitting, so it can be brought back from the taskbar. **Exit** in the menu
-closes the applet: its windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running so
-that it can be opened again.
+Closing the window hides it rather than quitting. **Exit** in the handle's menu or the tray menu closes the applet: its
+windows go away and OpenDeck loses the virtual device, but the plugin itself keeps running, with its tray icon, so that
+it can be opened again.
 
-To open it again, press the gear beside Virtual Deck in OpenDeck's plugin manager, or use the shortcut that shows the
-deck. The gear opens the applet if it is closed and then shows the settings window.
+To open it again, click the tray icon, press the gear beside Virtual Deck in OpenDeck's plugin manager, or use the
+shortcut that shows the deck. The gear opens the applet if it is closed and then shows the settings window.
 
 ## Settings
 

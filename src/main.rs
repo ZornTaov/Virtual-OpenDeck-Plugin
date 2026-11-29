@@ -19,19 +19,23 @@ struct Snapshot {
 	images: HashMap<String, String>,
 	one_shot: bool,
 	hit_region_supported: bool,
-	/// Whether the deck should arrive minimized rather than showing itself, which it does when nothing has asked for it.
-	start_minimized: bool,
+	/// Whether the deck should stay hidden once it is laid out rather than showing itself, which it does when nothing
+	/// has asked for it.
+	start_hidden: bool,
 }
 
-/// Everything the deck window needs to draw itself.
+/// Everything the deck window needs to draw itself. Asking for it is also how the page says it has loaded.
 #[tauri::command]
 fn get_snapshot(state: tauri::State<State>) -> Snapshot {
+	// Raised before `asked_for` is read, the reverse of the order `show_deck` uses, so a request to show the deck that
+	// arrives meanwhile is seen by one side or the other.
+	*state.page_ready.lock().unwrap() = true;
 	Snapshot {
 		config: state.config.lock().unwrap().clone(),
 		images: state.images.lock().unwrap().clone(),
 		one_shot: *state.one_shot.lock().unwrap(),
 		hit_region_supported: window::hit_region_supported(),
-		start_minimized: !*state.asked_for.lock().unwrap(),
+		start_hidden: !*state.asked_for.lock().unwrap(),
 	}
 }
 
@@ -119,16 +123,8 @@ fn log(message: String) {
 }
 
 #[tauri::command]
-fn minimize_deck(app: tauri::AppHandle) {
+fn hide_deck(app: tauri::AppHandle) {
 	let _ = window::hide_deck(&app);
-}
-
-/// Bring the window up minimized once the page has sized it, so that it is ready to be restored.
-#[tauri::command]
-fn start_minimized(app: tauri::AppHandle) {
-	if let Err(error) = window::start_minimized(&app) {
-		log::error!("Failed to start the deck window minimized: {error}");
-	}
 }
 
 #[tauri::command]
@@ -181,34 +177,32 @@ fn main() {
 			rotate,
 			set_hit_region,
 			log,
-			minimize_deck,
-			start_minimized,
+			hide_deck,
 			open_settings,
 			exit_applet,
 		])
 		.on_window_event(|window, event| {
-			// Closing the deck window puts it away rather than quitting the applet; the applet is quit from the handle menu.
+			// Closing the deck window puts it away rather than quitting the applet; the applet is quit from the handle menu
+			// or the tray.
 			if window.label() == window::DECK
 				&& let WindowEvent::CloseRequested { api, .. } = event
 			{
 				api.prevent_close();
-				let _ = window.minimize();
+				let _ = window::hide_deck(window.app_handle());
 			}
 		})
 		.setup(|app| {
+			// An accessory application has no Dock icon or menu bar of its own, the macOS counterpart of staying off the
+			// taskbar; the deck is reached from the menu bar's tray icon instead.
+			#[cfg(target_os = "macos")]
+			app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
 			let handle = app.handle().clone();
 			APP.set(handle.clone()).ok();
 
+			window::create_tray(&handle)?;
+			// The deck starts hidden; the page shows it once it has laid out its grid, if anything asked for it by then.
 			window::create_deck(&handle)?;
-			// The deck window puts itself on the taskbar once it has sized its grid; this is only a backstop for a page
-			// that never gets that far, so that there is still something to restore.
-			let backstop = handle.clone();
-			tauri::async_runtime::spawn(async move {
-				tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-				if !*backstop.state::<State>().asked_for.lock().unwrap() {
-					let _ = window::start_minimized(&backstop);
-				}
-			});
 
 			let args: Vec<String> = std::env::args().collect();
 			if args

@@ -258,7 +258,7 @@ async function reveal(shot) {
 async function putAway() {
 	oneShot = false;
 	closeMenu();
-	invoke("minimize_deck");
+	invoke("hide_deck");
 }
 
 // Only the handle, the menu and the keys catch the cursor; everything else belongs to whatever is behind the window.
@@ -535,12 +535,10 @@ deck.onFocusChanged(({ payload }) => {
 	buildGrid();
 	measureMenu();
 
-	// OpenDeck starts this applet whenever it starts itself, which is nobody asking to see a deck, so the window goes
-	// to the taskbar rather than on top of whatever is being done. It is sized first, so that restoring it from there
-	// shows a deck rather than an empty window.
-	if (snapshot.start_minimized) {
+	// OpenDeck starts this applet whenever it starts itself, which is nobody asking to see a deck, so the window stays
+	// hidden until the tray icon or a shortcut asks for it. It is sized anyway, so that it is ready when that happens.
+	if (snapshot.start_hidden) {
 		await resize();
-		await invoke("start_minimized");
 	} else {
 		await reveal(oneShot);
 	}
