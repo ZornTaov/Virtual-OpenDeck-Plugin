@@ -145,8 +145,12 @@ pub fn deregister_before_session_end() {
 			disconnected.await;
 		};
 		match tokio::time::timeout(std::time::Duration::from_secs(1), deregistered).await {
-			Ok(()) => log::info!("The session is ending; the virtual device was taken away from OpenDeck"),
-			Err(_) => log::warn!("OpenDeck did not confirm the virtual device was gone before the session ended"),
+			Ok(()) => {
+				log::info!("The session is ending; the virtual device was taken away from OpenDeck")
+			}
+			Err(_) => log::warn!(
+				"OpenDeck did not confirm the virtual device was gone before the session ended"
+			),
 		}
 	});
 }

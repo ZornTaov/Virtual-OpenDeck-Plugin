@@ -81,7 +81,9 @@ fn watch_session_end(window: &tauri::WebviewWindow) {
 			WM_ENDSESSION => {
 				if let Some(app) = crate::state::APP.get() {
 					let app = app.clone();
-					tauri::async_runtime::spawn(async move { crate::bridge::ensure_registered(&app).await });
+					tauri::async_runtime::spawn(async move {
+						crate::bridge::ensure_registered(&app).await
+					});
 				}
 				0
 			}
@@ -290,7 +292,8 @@ pub fn create_tray(app: &AppHandle) -> Result<(), tauri::Error> {
 				button: MouseButton::Left,
 				button_state: MouseButtonState::Up,
 				..
-			} = event && let Err(error) = toggle_deck(tray.app_handle(), false)
+			} = event
+				&& let Err(error) = toggle_deck(tray.app_handle(), false)
 			{
 				log::warn!("Failed to toggle the deck from the tray: {error}");
 			}
