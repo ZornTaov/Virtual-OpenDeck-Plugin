@@ -131,6 +131,7 @@ pub async fn shutdown() {
 /// tokio's cooperative budget nothing it waits for completes (fixed by nekename/OpenDeck#531). Deregistering a device is
 /// a large share of that work, so with the device already gone the cleanup usually finishes, though not always. This
 /// blocks, since Windows takes the answer to `WM_QUERYENDSESSION` as the go-ahead to tell OpenDeck the session is ending.
+#[cfg(windows)]
 pub fn deregister_before_session_end() {
 	let Some(app) = APP.get() else { return };
 	if !*app.state::<State>().registered.lock().unwrap() {
