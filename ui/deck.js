@@ -264,7 +264,8 @@ async function putAway() {
 // Only the handle, the menu and the keys catch the cursor; everything else belongs to whatever is behind the window.
 // Where the platform can shape a window's input region (Windows) the system does the hit testing, and where it cannot
 // the cursor is polled and the window is made solid whenever the cursor is over something visible.
-let regionSupported = null;
+// Which of the two applies is known from the snapshot, before either is used, and only one of them ever runs.
+let regionSupported = false;
 let regionBusy = false;
 let regionDirty = false;
 let lastRects = "";
@@ -294,7 +295,7 @@ function solidRects() {
 }
 
 function updateRegion() {
-	if (regionSupported === false) return;
+	if (!regionSupported) return;
 	// A region update is in flight; note that another one is due once it finishes.
 	if (regionBusy) {
 		regionDirty = true;
@@ -311,14 +312,7 @@ function updateRegion() {
 			if (rects == lastRects) return;
 			lastRects = rects;
 
-			const supported = await invoke("set_hit_region", { rects: JSON.parse(rects) });
-			if (regionSupported === null) {
-				regionSupported = supported;
-				if (supported) {
-					clearInterval(cursorInterval);
-					await setIgnoreCursor(false);
-				}
-			}
+			await invoke("set_hit_region", { rects: JSON.parse(rects) });
 		} catch (error) {
 			// The window has no visible console, so failures go to the log OpenDeck keeps for this plugin.
 			invoke("log", { message: `Failed to shape the deck window: ${error}` });
@@ -366,11 +360,14 @@ const TRANSPARENT_TICKS = 2;
 const CURSOR_TOLERANCE = 64;
 let transparentTicks = 0;
 let lastPointer = null;
+let cursorInterval = null;
 
 async function updateCursorPassthrough() {
-	if (regionSupported) return;
 	try {
 		const cursor = await windows.cursorPosition();
+		// The polling may have stopped while this was waiting, and a late answer must not make the window ignore the cursor
+		// with nothing left running to undo it.
+		if (cursorInterval == null) return;
 		const x = (cursor.x - windowPosition.x) / windowScale;
 		const y = (cursor.y - windowPosition.y) / windowScale;
 
@@ -383,6 +380,7 @@ async function updateCursorPassthrough() {
 		) {
 			console.warn("The cursor position reported by the window system is unusable; the deck window will not let clicks through.");
 			clearInterval(cursorInterval);
+			cursorInterval = null;
 			await setIgnoreCursor(false);
 			return;
 		}
@@ -398,8 +396,6 @@ async function updateCursorPassthrough() {
 		}
 	} catch {}
 }
-
-const cursorInterval = setInterval(updateCursorPassthrough, 50);
 
 // --- the handle and its menu ----------------------------------------------------------------------------------------
 
@@ -529,7 +525,8 @@ deck.onFocusChanged(({ payload }) => {
 	config = snapshot.config;
 	images = snapshot.images;
 	oneShot = snapshot.one_shot;
-	if (!snapshot.hit_region_supported) regionSupported = false;
+	regionSupported = snapshot.hit_region_supported;
+	if (!regionSupported) cursorInterval = setInterval(updateCursorPassthrough, 50);
 
 	await refreshGeometry();
 	buildGrid();
