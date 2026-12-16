@@ -47,7 +47,7 @@ jobs:
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -78,7 +78,7 @@ jobs:
       - name: build the plugin
         run: deno run -A build.ts out ${{ matrix.target }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: com.zorntaov.virtualdeck.sdPlugin-${{ matrix.target }}
           path: out
@@ -93,11 +93,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Every target builds the same manifest and icons beside its own folder of binaries, so they merge into the one
       # folder OpenDeck installs.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: com.zorntaov.virtualdeck.sdPlugin-*
           path: merged
@@ -147,7 +147,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: com.zorntaov.virtualdeck.sdPlugin.zip
           path: com.zorntaov.virtualdeck.sdPlugin.zip
