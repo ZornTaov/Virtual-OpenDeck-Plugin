@@ -1,0 +1,23 @@
+{
+	// OpenDeck starts the deck itself, so the debugger attaches to it rather than launching it. First run the task
+	// "dev: build and install (debug)" (Terminal → Run Build Task), which installs a build with symbols and has OpenDeck
+	// restart the deck; then start one of these and pick `opendeck-virtualdeck` from the process list.
+	//
+	// The build is not a preLaunchTask: VS Code asks for the process before it runs that task, and the task then stops
+	// the very process that was picked in order to replace its executable.
+	"version": "0.2.0",
+	"configurations": [
+		{
+			"name": "Attach to Virtual Deck (Windows)",
+			"type": "cppvsdbg",
+			"request": "attach",
+			"processId": "${command:pickProcess}"
+		},
+		{
+			"name": "Attach to Virtual Deck (Linux/macOS, CodeLLDB)",
+			"type": "lldb",
+			"request": "attach",
+			"pid": "${command:pickMyProcess}"
+		}
+	]
+}

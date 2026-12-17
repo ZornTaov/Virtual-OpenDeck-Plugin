@@ -1,0 +1,33 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "dev: build and install",
+			"detail": "Release build into the local OpenDeck's plugins folder, then reload it",
+			"type": "shell",
+			"command": "deno",
+			"args": ["task", "dev"],
+			"options": { "cwd": "${workspaceFolder}" },
+			"problemMatcher": "$rustc",
+			"group": { "kind": "build", "isDefault": true }
+		},
+		{
+			"label": "dev: build and install (debug)",
+			"detail": "Debug build with symbols, for attaching the debugger",
+			"type": "shell",
+			"command": "deno",
+			"args": ["task", "dev", "--debug"],
+			"options": { "cwd": "${workspaceFolder}" },
+			"problemMatcher": "$rustc",
+			"group": "build"
+		},
+		{
+			"label": "check: fmt and clippy",
+			"type": "shell",
+			"command": "cargo fmt --check; cargo clippy --all-targets -- --deny warnings",
+			"options": { "cwd": "${workspaceFolder}" },
+			"problemMatcher": "$rustc",
+			"group": "test"
+		}
+	]
+}
