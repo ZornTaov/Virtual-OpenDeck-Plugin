@@ -187,6 +187,16 @@ async fn exit_applet(app: tauri::AppHandle) {
 }
 
 fn main() {
+	// OpenDeck turns off WebKit's compositing mode and its DMABUF renderer for its own window, and passes that on to every
+	// plugin it starts. In a transparent window on Wayland, WebKit then shows only the part it last redrew, so the deck's
+	// keys vanished one by one as they were hovered or pressed: on labwc with compositing off alone, on sway with either.
+	#[cfg(target_os = "linux")]
+	// SAFETY: no other thread has been started yet.
+	unsafe {
+		std::env::remove_var("WEBKIT_DISABLE_COMPOSITING_MODE");
+		std::env::remove_var("WEBKIT_DISABLE_DMABUF_RENDERER");
+	}
+
 	{
 		use simplelog::*;
 		// OpenDeck captures the output of its plugins into a log file of their own.
