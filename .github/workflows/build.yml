@@ -20,12 +20,13 @@ jobs:
           PACKAGING: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
         run: |
           set -euo pipefail
+          # Both macOS targets build on the one Apple silicon runner, which cross-compiles for Intel: macOS runners can
+          # sit in a queue for a long time, and a release should have to wait for only one of them.
           targets='[
-            {"runner":"windows-latest","target":"x86_64-pc-windows-msvc"},
-            {"runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},
-            {"runner":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu"},
-            {"runner":"macos-latest","target":"x86_64-apple-darwin"},
-            {"runner":"macos-latest","target":"aarch64-apple-darwin"}
+            {"runner":"windows-latest","name":"x86_64-pc-windows-msvc","targets":"x86_64-pc-windows-msvc"},
+            {"runner":"ubuntu-22.04","name":"x86_64-unknown-linux-gnu","targets":"x86_64-unknown-linux-gnu"},
+            {"runner":"ubuntu-22.04-arm","name":"aarch64-unknown-linux-gnu","targets":"aarch64-unknown-linux-gnu"},
+            {"runner":"macos-latest","name":"macos","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}
           ]'
 
           # Only a Mac can build for macOS, since a macOS binary links against frameworks that come with the platform's
@@ -36,10 +37,10 @@ jobs:
           fi
 
           echo "matrix=$(jq -c '{include: .}' <<< "$targets")" >> "$GITHUB_OUTPUT"
-          echo "building for $(jq -r 'map(.target) | join(", ")' <<< "$targets")"
+          echo "building for $(jq -r 'map(.targets) | join(",")' <<< "$targets")"
 
   build:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.name }}
     needs: targets
     strategy:
       # Every target is worth knowing about, so one failing does not cancel the rest.
@@ -51,12 +52,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
           components: rustfmt, clippy
 
       - uses: swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
 
       - uses: denoland/setup-deno@v2
         with:
@@ -73,14 +74,32 @@ jobs:
         run: cargo fmt --check
 
       - name: check for lints
-        run: cargo clippy --target ${{ matrix.target }} --all-targets -- --deny warnings
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          for target in ${TARGETS//,/ }; do
+            cargo clippy --target "$target" --all-targets -- --deny warnings
+          done
 
+      # build.ts empties the folder it builds into, so each target builds into its own and they merge into `out`, as
+      # the targets of different jobs merge in the package job.
       - name: build the plugin
-        run: deno run -A build.ts out ${{ matrix.target }}
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for target in ${TARGETS//,/ }; do
+            deno run -A build.ts "build-$target" "$target"
+            cp -r "build-$target/." out/
+          done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: com.zorntaov.virtualdeck.sdPlugin-${{ matrix.target }}
+          name: com.zorntaov.virtualdeck.sdPlugin-${{ matrix.name }}
           path: out
 
 
