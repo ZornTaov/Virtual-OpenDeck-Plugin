@@ -111,7 +111,26 @@ body {
 	gap: var(--gap);
 	width: max-content;
 	padding: var(--pad);
+	/* Only seen when the background is on; the keys' own corners are 18px, and the padding sits around them. */
+	border-radius: calc(18px + var(--pad));
 	transform-origin: top left;
+	/* The background layer sits behind the keys without going behind the window's other contents. */
+	position: relative;
+	isolation: isolate;
+}
+
+#grid.background::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: inherit;
+	background-color: var(--background-color);
+	background-image: var(--background-image);
+	background-position: center;
+	background-size: var(--background-size);
+	background-repeat: var(--background-repeat);
+	opacity: var(--background-opacity);
 }
 
 .keypad {
@@ -119,9 +138,18 @@ body {
 	gap: var(--gap);
 }
 
+/* The encoders side by side in a strip, as on the touchstrip of a Stream Deck+, wrapping onto more strips when they do
+   not fit; each strip is centred under the keypad when it is the narrower of the two. */
 .encoders {
 	display: flex;
+	flex-direction: column;
+	align-items: center;
+	align-self: center;
 	gap: var(--gap);
+}
+
+.strip {
+	display: flex;
 }
 
 .key {
@@ -145,7 +173,24 @@ body {
 }
 
 .key.encoder {
-	border-radius: 50%;
+	width: var(--encoder-width);
+	height: var(--encoder-height);
+	border-radius: 0;
+}
+
+/* Neighbouring segments share one border rather than drawing two, and only the ends of the strip are rounded. */
+.key.encoder + .key.encoder {
+	border-left: none;
+}
+
+.key.encoder:first-child {
+	border-top-left-radius: 18px;
+	border-bottom-left-radius: 18px;
+}
+
+.key.encoder:last-child {
+	border-top-right-radius: 18px;
+	border-bottom-right-radius: 18px;
 }
 
 .key.pressed {

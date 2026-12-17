@@ -73,6 +73,27 @@ input[type="number"] {
 	width: 72px;
 }
 
+input[type="color"] {
+	width: 72px;
+	height: 28px;
+	padding: 2px;
+	border: 1px solid #525252;
+	border-radius: 8px;
+	background: #404040;
+	cursor: pointer;
+}
+
+input:disabled,
+select:disabled,
+button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+button:disabled:hover {
+	background: #404040;
+}
+
 button {
 	cursor: pointer;
 }
@@ -86,8 +107,16 @@ button:hover {
 	text-align: center;
 }
 
+.file {
+	max-width: 190px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .shortcut.recording,
-.shortcut.unset {
+.shortcut.unset,
+.file.unset {
 	color: #a3a3a3;
 }
 

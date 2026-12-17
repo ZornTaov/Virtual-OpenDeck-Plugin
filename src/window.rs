@@ -324,7 +324,7 @@ pub fn open_settings(app: &AppHandle) -> Result<(), tauri::Error> {
 
 	WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
 		.title("Virtual Deck Settings")
-		.inner_size(560.0, 620.0)
+		.inner_size(560.0, 800.0)
 		.min_inner_size(420.0, 420.0)
 		.resizable(true)
 		.build()?;

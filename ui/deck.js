@@ -39,10 +39,36 @@ function slotKey(controller, position) {
 	return `${controller}.${position}`;
 }
 
+function keypadWidth() {
+	return config.columns * KEY + (config.columns - 1) * GAP;
+}
+
+// Encoders are drawn as a touchstrip below the keypad, as on a Stream Deck+, where each encoder has a 200×100 piece of
+// the strip; OpenDeck renders their images at that size, so each segment here keeps the same 2:1 shape. The segments
+// share the keypad's width between them up to a widest size, and rather than shrinking below a narrowest size the strip
+// wraps onto another row. The rows are balanced, so that four encoders that do not fit on one row make two rows of two
+// rather than three and one.
+const ENCODER_MIN = 144;
+const ENCODER_MAX = 192;
+
+function encoderLayout() {
+	const available = keypadWidth();
+	const mostPerRow = Math.max(1, Math.floor(available / ENCODER_MIN));
+	const rows = Math.ceil(config.encoders / mostPerRow);
+	const perRow = Math.ceil(config.encoders / rows);
+	const width = Math.round(Math.min(Math.max(available / perRow, ENCODER_MIN), ENCODER_MAX));
+	return { width, height: Math.round(width / 2), perRow, rows };
+}
+
 function buildGrid() {
 	grid.style.setProperty("--key", `${KEY}px`);
 	grid.style.setProperty("--gap", `${GAP}px`);
 	grid.style.setProperty("--pad", `${PAD}px`);
+	const layout = config.encoders > 0 ? encoderLayout() : null;
+	if (layout) {
+		grid.style.setProperty("--encoder-width", `${layout.width}px`);
+		grid.style.setProperty("--encoder-height", `${layout.height}px`);
+	}
 	grid.replaceChildren();
 
 	const keypad = document.createElement("div");
@@ -53,11 +79,17 @@ function buildGrid() {
 	}
 	grid.append(keypad);
 
-	if (config.encoders > 0) {
+	if (layout) {
 		const encoders = document.createElement("div");
 		encoders.className = "encoders";
-		for (let position = 0; position < config.encoders; position++) {
-			encoders.append(createKey("Encoder", position));
+		// The rows that cannot all be full share what is left over, the first ones taking one more: 7 makes 3, 2 and 2.
+		let position = 0;
+		for (let row = 0; row < layout.rows; row++) {
+			const count = Math.floor(config.encoders / layout.rows) + (row < config.encoders % layout.rows ? 1 : 0);
+			const strip = document.createElement("div");
+			strip.className = "strip";
+			for (let i = 0; i < count; i++) strip.append(createKey("Encoder", position++));
+			encoders.append(strip);
 		}
 		grid.append(encoders);
 	}
@@ -141,6 +173,87 @@ function applyImages() {
 	scheduleRegion();
 }
 
+// The optional panel behind the keys covers the grid and its padding. Once something is drawn there, clicks on it belong
+// to the deck rather than passing through to what is behind, so the panel joins the solid parts of the window.
+// The colour and image are drawn on one layer, so the opacity fades them together.
+const FITS = {
+	cover: { size: "cover", repeat: "no-repeat" },
+	contain: { size: "contain", repeat: "no-repeat" },
+	stretch: { size: "100% 100%", repeat: "no-repeat" },
+	tile: { size: "auto", repeat: "repeat" },
+};
+
+// The image is read from its path by the applet, which reports a file it cannot read in the log and refuses, leaving
+// the colour on its own. It is only read again when the path changes. Its bytes become a blob URL, which stays short
+// however large the image is.
+let backgroundPath = "";
+let backgroundImage = null;
+
+async function loadBackgroundImage(path) {
+	const bytes = await invoke("background_image", { path });
+	// Pictures are recognised from their contents whatever type they are given, but SVG is text and must be named.
+	const type = /\.svg$/i.test(path) ? "image/svg+xml" : "";
+	const url = URL.createObjectURL(new Blob([bytes], { type }));
+
+	// A file the webview cannot draw would otherwise just leave the background empty with nothing said about it.
+	const image = new Image();
+	image.src = url;
+	try {
+		await image.decode();
+	} catch {
+		URL.revokeObjectURL(url);
+		invoke("log", { message: `Not showing the background image ${path}: it could not be drawn` });
+		throw new Error("undrawable");
+	}
+	return url;
+}
+
+function setBackgroundImage(url) {
+	if (backgroundImage) URL.revokeObjectURL(backgroundImage);
+	backgroundImage = url;
+	showBackgroundImage();
+}
+
+function applyBackground() {
+	grid.classList.toggle("background", config.background);
+	if (!config.background) {
+		delete grid.dataset.solid;
+		// Forgotten, so that turning the background back on reads the file again, for one replaced at the same path.
+		backgroundPath = "";
+		setBackgroundImage(null);
+		return;
+	}
+	grid.dataset.solid = "";
+
+	const fit = FITS[config.background_fit] ?? FITS.cover;
+	grid.style.setProperty("--background-color", config.background_color);
+	grid.style.setProperty("--background-opacity", config.background_opacity);
+	grid.style.setProperty("--background-size", fit.size);
+	grid.style.setProperty("--background-repeat", fit.repeat);
+
+	const path = config.background_image;
+	if (path != backgroundPath) {
+		backgroundPath = path;
+		setBackgroundImage(null);
+		if (path) {
+			loadBackgroundImage(path).then(
+				(url) => {
+					// A different image may have been chosen while this one was being read.
+					if (path != backgroundPath) return URL.revokeObjectURL(url);
+					setBackgroundImage(url);
+				},
+				// Already reported, by the applet or by the check above.
+				() => {},
+			);
+		}
+	}
+	showBackgroundImage();
+}
+
+function showBackgroundImage() {
+	grid.style.setProperty("--background-image", backgroundImage ? `url("${backgroundImage}")` : "none");
+}
+
 // --- window size, placement and shaping -----------------------------------------------------------------------------
 
 async function refreshGeometry() {
@@ -152,10 +265,14 @@ async function refreshGeometry() {
 }
 
 function gridSize() {
-	const width = config.columns * KEY + (config.columns - 1) * GAP + 2 * PAD;
-	let height = config.rows * KEY + (config.rows - 1) * GAP + 2 * PAD;
-	if (config.encoders > 0) height += KEY + GAP;
-	return { width, height };
+	let width = keypadWidth();
+	let height = config.rows * KEY + (config.rows - 1) * GAP;
+	if (config.encoders > 0) {
+		const layout = encoderLayout();
+		width = Math.max(width, layout.perRow * layout.width);
+		height += layout.rows * (GAP + layout.height);
+	}
+	return { width: width + 2 * PAD, height: height + 2 * PAD };
 }
 
 // The menu is laid out but never painted here: the measurement and the hiding happen within the same frame.
@@ -278,10 +395,17 @@ function solidRects() {
 		if (rect.width <= 0 || rect.height <= 0) continue;
 
 		// The computed radius is the one before the zoom is applied, and a fully round shape is half of the shorter side.
+		// A region rounds all four corners alike, so a shape rounded only on some (the ends of the encoder strip) takes
+		// the smallest, leaving no gap where it meets its neighbour.
 		const style = getComputedStyle(element);
 		const layoutWidth = element.offsetWidth || rect.width;
 		const scale = rect.width / layoutWidth;
-		const radius = Math.min((parseFloat(style.borderTopLeftRadius) || 0) * scale, Math.min(rect.width, rect.height) / 2);
+		const corner = Math.min(
+			...[style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].map(
+				(value) => parseFloat(value) || 0,
+			),
+		);
+		const radius = Math.min(corner * scale, Math.min(rect.width, rect.height) / 2);
 
 		rects.push({
 			x: Math.floor(rect.left * windowScale),
@@ -503,6 +627,7 @@ listen("config", async ({ payload }) => {
 	hideEmptyTick.classList.toggle("on", config.hide_empty);
 	if (resized) buildGrid();
 	else applyImages();
+	applyBackground();
 	await resize();
 });
 
@@ -530,6 +655,7 @@ deck.onFocusChanged(({ payload }) => {
 
 	await refreshGeometry();
 	buildGrid();
+	applyBackground();
 	measureMenu();
 
 	// OpenDeck starts this applet whenever it starts itself, which is nobody asking to see a deck, so the window stays

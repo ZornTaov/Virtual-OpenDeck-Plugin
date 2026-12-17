@@ -16,6 +16,8 @@ tokio-tungstenite = "0.28"
 # The plugin is not distributed through the App Store, which is where using those APIs would matter.
 tauri = { version = "2.10", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-global-shortcut = "2.3"
+# The file picker for the background image; only the Rust side uses it, so the pages are given no dialog permissions.
+tauri-plugin-dialog = "2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.48", features = ["full"] }

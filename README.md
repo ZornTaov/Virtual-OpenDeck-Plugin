@@ -22,8 +22,10 @@ The deck window has no title bar. A small handle sits above the first key:
 The menu holds the settings window, a toggle to hide keys with no action assigned, the zoom controls
 (also `Ctrl +`, `Ctrl -` and `Ctrl 0`), Minimize, and Exit.
 
-Encoders, if the virtual device has any, are drawn as round keys below the keypad. Clicking one presses it, and the
-scroll wheel over one turns it.
+Encoders, if the virtual device has any, are drawn below the keypad as a strip like the touchstrip of a Stream Deck+,
+one 2:1 segment per encoder, since that is the shape OpenDeck renders their images in and plugins design them for.
+The segments stretch to the keypad's width, and when there are too many to fit without shrinking, the strip wraps onto
+more rows. Clicking a segment presses its encoder, and the scroll wheel over one turns it.
 
 Clicks only land on the keys, the handle and the menu; anywhere else they pass through to whatever is behind the
 window. On Windows the window's input region is shaped to the keys, and on other platforms the window ignores the
@@ -54,6 +56,11 @@ The settings window is opened from the handle menu and holds:
 - where the deck window appears when it is shown: centred on the cursor, with the last pressed key under the cursor,
   where it was last, or wherever the system puts it;
 - the zoom and whether empty keys are hidden;
+- an optional background behind the keys, like the body of a physical deck: a colour, an image over it, and an opacity
+  for both. The image is read from wherever it was chosen each time the deck loads it, rather than copied; if the file
+  is missing or unreadable, a warning goes to the plugin's log and the colour is shown on its own. Turning the
+  background off and on again reads the file anew. While the background is on, clicks between the keys land on the
+  deck instead of passing through to what is behind it;
 - two global shortcuts: one that shows or hides the deck, and one that shows it until a key or Escape is pressed.
 
 One shot mode is the one mode that takes the focus, because Escape dismisses it. A key or encoder pressed in it is

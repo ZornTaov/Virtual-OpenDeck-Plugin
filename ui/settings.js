@@ -15,8 +15,40 @@ const fields = {
 	placement: document.getElementById("placement"),
 	zoom: document.getElementById("zoom"),
 	hideEmpty: document.getElementById("hide-empty"),
+	background: document.getElementById("background"),
+	backgroundColor: document.getElementById("background-color"),
+	backgroundOpacity: document.getElementById("background-opacity"),
+	backgroundImage: document.getElementById("background-image"),
+	backgroundImageClear: document.getElementById("background-image-clear"),
+	backgroundFit: document.getElementById("background-fit"),
 };
 const zoomValue = document.getElementById("zoom-value");
+const backgroundOpacityValue = document.getElementById("background-opacity-value");
+
+// The colour and opacity only matter with the background on, so they are greyed out without it.
+function showBackground() {
+	fields.background.checked = config.background;
+	fields.backgroundColor.value = config.background_color;
+	fields.backgroundOpacity.value = config.background_opacity;
+	backgroundOpacityValue.textContent = `${Math.round(config.background_opacity * 100)}%`;
+	fields.backgroundFit.value = config.background_fit;
+
+	// The button shows the file's name, and its whole path on hover.
+	const path = config.background_image;
+	fields.backgroundImage.textContent = path ? path.split(/[\\/]/).pop() : "Choose…";
+	fields.backgroundImage.title = path || "Choose an image";
+	fields.backgroundImage.classList.toggle("unset", !path);
+
+	for (const field of [
+		fields.backgroundColor,
+		fields.backgroundOpacity,
+		fields.backgroundImage,
+		fields.backgroundImageClear,
+		fields.backgroundFit,
+	]) {
+		field.disabled = !config.background;
+	}
+}
 const status = document.getElementById("status");
 
 function show(next) {
@@ -28,6 +60,7 @@ function show(next) {
 	fields.zoom.value = config.zoom;
 	fields.hideEmpty.checked = config.hide_empty;
 	zoomValue.textContent = `${Math.round(config.zoom * 100)}%`;
+	showBackground();
 	showShortcut("toggle_shortcut");
 	showShortcut("one_shot_shortcut");
 }
@@ -68,6 +101,43 @@ fields.zoom.addEventListener("input", () => {
 
 fields.hideEmpty.addEventListener("change", () => {
 	config.hide_empty = fields.hideEmpty.checked;
+	save();
+});
+
+fields.background.addEventListener("change", () => {
+	config.background = fields.background.checked;
+	showBackground();
+	save();
+});
+
+fields.backgroundColor.addEventListener("input", () => {
+	config.background_color = fields.backgroundColor.value;
+	save();
+});
+
+fields.backgroundOpacity.addEventListener("input", () => {
+	config.background_opacity = parseFloat(fields.backgroundOpacity.value);
+	showBackground();
+	save();
+});
+
+fields.backgroundImage.addEventListener("click", async () => {
+	const path = await invoke("pick_background_image");
+	// Cancelling the dialog keeps whatever image was there.
+	if (!path) return;
+	config.background_image = path;
+	showBackground();
+	save();
+});
+
+fields.backgroundImageClear.addEventListener("click", () => {
+	config.background_image = "";
+	showBackground();
+	save();
+});
+
+fields.backgroundFit.addEventListener("change", () => {
+	config.background_fit = fields.backgroundFit.value;
 	save();
 });
 

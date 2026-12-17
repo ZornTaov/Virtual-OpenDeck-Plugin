@@ -50,6 +50,51 @@ async fn set_config(config: Config) {
 	bridge::apply_config(config.sanitised(), true).await;
 }
 
+/// The image types the background accepts, by extension.
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
+
+/// Ask for a background image with the system's file dialog, over the settings window. The pages only learn the path
+/// chosen, so they need no permission to open dialogs themselves.
+#[tauri::command]
+async fn pick_background_image(app: tauri::AppHandle) -> Option<String> {
+	use tauri_plugin_dialog::DialogExt;
+
+	let mut dialog = app
+		.dialog()
+		.file()
+		.set_title("Background image")
+		.add_filter("Images", IMAGE_EXTENSIONS);
+	if let Some(settings) = app.get_webview_window(window::SETTINGS) {
+		dialog = dialog.set_parent(&settings);
+	}
+	let path = dialog.blocking_pick_file()?.into_path().ok()?;
+	Some(path.to_string_lossy().into_owned())
+}
+
+/// Read the background image at the given path. Its bytes go to the page as they are, rather than as a data URL, which
+/// the webview refuses past 2 MB of text. A file that is missing, unreadable or not an image the background accepts is
+/// reported in the log and leaves the background without an image.
+#[tauri::command]
+async fn background_image(path: String) -> Result<tauri::ipc::Response, ()> {
+	let extension = std::path::Path::new(&path)
+		.extension()
+		.map(|extension| extension.to_string_lossy().to_lowercase())
+		.unwrap_or_default();
+	if !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+		log::warn!(
+			"Not showing the background image {path}: it is not a type the background accepts"
+		);
+		return Err(());
+	}
+	match tokio::fs::read(&path).await {
+		Ok(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+		Err(error) => {
+			log::warn!("Not showing the background image {path}: {error}");
+			Err(())
+		}
+	}
+}
+
 /// Remember a value that the deck window updates as it is used, without going through a full configuration update.
 #[tauri::command]
 async fn remember(
@@ -166,10 +211,13 @@ fn main() {
 				})
 				.build(),
 		)
+		.plugin(tauri_plugin_dialog::init())
 		.invoke_handler(tauri::generate_handler![
 			get_snapshot,
 			get_config,
 			set_config,
+			pick_background_image,
+			background_image,
 			remember,
 			press,
 			press_after_hide,
