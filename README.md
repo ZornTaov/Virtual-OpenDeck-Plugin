@@ -84,17 +84,33 @@ Building it is only necessary to change it.
 
 ## Building
 
-The plugin builds like OpenDeck's starter pack, into a folder OpenDeck can load:
+Building needs Rust and Deno, and on Linux the development packages a webview needs, which
+[`.github/workflows/build.yml`](.github/workflows/build.yml) lists.
+
+While working on the plugin, build it into the OpenDeck on the same machine with:
+
+```sh
+deno task dev               # release build
+deno task dev --debug       # debug build, which compiles faster
+deno task dev --flatpak     # into the OpenDeck Flatpak (Linux)
+deno task dev --no-reload   # install without reloading
+```
+
+This builds for the machine's own target, replaces `com.zorntaov.virtualdeck.sdPlugin` in the `plugins` directory of
+OpenDeck's configuration (`%APPDATA%\opendeck`, `~/.config/opendeck`, or `~/Library/Application Support/opendeck`)
+with the manifest, the icons and the new binary, and then has a running OpenDeck reload the plugin with
+`opendeck --reload-plugin com.zorntaov.virtualdeck.sdPlugin`. On Windows the running deck is stopped first, since an
+executable in use cannot be replaced.
+
+A plugin folder of its own, for a given target, comes from:
 
 ```sh
 deno run -A build.ts <output directory> <target triple>
 ```
 
 That folder is the plugin as OpenDeck wants it: the manifest and icons beside a folder per target triple holding the
-binary. Installing it means putting that folder, named `com.zorntaov.virtualdeck.sdPlugin`, in the `plugins` directory
-of OpenDeck's configuration, or handing a zip of it to OpenDeck's plugin installer. Building it needs Rust and Deno,
-and on Linux the development packages a webview needs, which
-[`.github/workflows/build.yml`](.github/workflows/build.yml) lists.
+binary. Installing it means putting that folder, named `com.zorntaov.virtualdeck.sdPlugin`, in OpenDeck's `plugins`
+directory, or handing a zip of it to OpenDeck's plugin installer.
 
 Only one target can be built per machine, so the package holding all of them is assembled by CI: tagging a commit
 `v<the manifest version>` builds every target, merges them into one plugin folder, and attaches the zip of it to the
@@ -103,12 +119,8 @@ release for that tag.
 The applet is a Tauri application, so its frontend (`ui/`) is embedded into the binary at compile time and the usual
 webview runtime for the platform is required: WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS.
 
-OpenDeck replaces an installed plugin with a newly given one only when the new version is the newer of the two, so the
-last number of `Version` in the manifest is the build number and goes up with every change to the plugin. Leaving it
-alone means OpenDeck keeps running the copy it installed earlier, however often the plugin is rebuilt, until that copy
-is deleted from its plugins directory by hand. A build number cannot be a fourth number (`0.1.0.1` is not a version
-OpenDeck can read, and it gives up on a plugin whose version it cannot read) nor build metadata (`0.1.0+2`, which
-versions are defined to be equal regardless of).
+`Version` in the manifest goes up with each release. It has three numbers: OpenDeck reads versions as semantic
+versions, so a fourth build number (`0.1.0.1`) is not one it can compare.
 
 The OpenAction protocol is spoken directly rather than through the `openaction` crate, because this plugin needs the
 `showSettingsInterface` event, which the crate does not know about and drops along with everything else it does not
